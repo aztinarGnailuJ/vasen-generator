@@ -21,7 +21,7 @@ Der Button „Gießform exportieren (ZIP)“ erzeugt alle Teile als STL (mm) plu
 
 | Teil | Beschreibung |
 |---|---|
-| `Form_A1…`, `Form_B1…` | Zwei senkrecht geteilte Formhälften, je nach Bauraum in Segmente unterteilt, mit Flanschen und M5-Löchern |
+| `Form_A1…`, `Form_B1…` | Zwei senkrecht geteilte Formhälften, je nach Bauraum in Segmente unterteilt, mit Seitenflanschen und Kränzen an den Fugen, alles mit M5-Löchern |
 | `Bodenplatte` | Wird verschraubt, mit Zentrierring |
 | `Deckel` | Wird verschraubt, mit Einfüllloch |
 | `Stopfen` | Verschließt das Einfüllloch |
@@ -30,11 +30,11 @@ Eine Rille im Hohlraum markiert den geschwungenen Rand. Der Guss wird nach dem E
 
 **Schrauben:** M5×25 Zylinderkopf (ISO 4762) mit Flügelmuttern (DIN 315) und Unterlegscheiben, am besten aus Edelstahl A2. Die benötigte Anzahl zeigt die Gießform-Ansicht.
 
-**Druck:** Das untere Segment wird aufrecht gedruckt, das obere kopfüber. So sitzen Stützen nur außen.
+**Druck:** Das untere Segment wird aufrecht gedruckt, das obere kopfüber. Stützen braucht es nur außen, unter dem Kranz am jeweils anderen Ende und unter der Schulter.
 
 ### Ablauf (Kurzfassung)
 
-1. Teile drucken. Die Segmente einer Hälfte verkleben, während die Hälften verschraubt sind.
+1. Teile drucken und zusammenschrauben. Die Segmente verbindet ein Kranz an der Fuge, geklebt wird nichts.
 2. Den Hohlraum schleifen, mit Epoxid versiegeln (z. B. XTC-3D), fein schleifen und Trennmittel auftragen.
 3. Die Fugen innen abdichten, Boden und Deckel verschrauben.
 4. Jesmonite AC100 anmischen (Base : Liquid = 2,5 : 1 nach Gewicht) und in 2–3 Schichten schwenkgießen. Die Materialmenge zeigt die Seite an.

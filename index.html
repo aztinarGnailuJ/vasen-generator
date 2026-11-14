@@ -76,7 +76,7 @@
       <button id="reset">Zurücksetzen</button>
       <button id="rand">Variante würfeln</button>
     </div>
-    <div class="note">Die Gießform besteht aus zwei Hälften, die je nach Bauraum waagerecht in Segmente geteilt sind, dazu Bodenplatte, Deckel mit Einfüllloch und Stopfen. Einheiten in der STL: mm. Die Segmente einer Hälfte werden verklebt, die beiden Hälften werden mit M5-Schrauben verbunden.<br><br>„Vase als STL“ ist der Hohlkörper zum direkten Drucken der Vase (nicht im Vasenmodus, weil der Rand nicht eben ist).</div>
+    <div class="note">Die Gießform besteht aus zwei Hälften, die je nach Bauraum waagerecht in Segmente geteilt sind, dazu Bodenplatte, Deckel mit Einfüllloch und Stopfen. Einheiten in der STL: mm. Alle Teile werden mit M5-Schrauben verbunden: die Hälften über die Seitenflansche, die Segmente über einen Kranz an der Fuge.<br><br>„Vase als STL“ ist der Hohlkörper zum direkten Drucken der Vase (nicht im Vasenmodus, weil der Rand nicht eben ist).</div>
   </aside>
 
   <main id="view">
@@ -475,6 +475,10 @@ function buildMold(q){
   const ringHoles=(ring)=>{ const out=[]; const rr=Math.min(ring.ro+0.5, ring.Rf-rBolt-0.12);
     for(let h=0;h<2;h++) for(let k=0;k<NRB;k++){ const a=th0+h*Math.PI+Math.PI*(k+0.5)/NRB; out.push({x:rr*Math.cos(a), y:rr*Math.sin(a), h}); } return out; };
   const holesB=ringHoles(ringB), holesT=ringHoles(ringT);
+  // Kränze an den waagerechten Segment-Fugen: gleiche Außenkante und Löcher oben/unten
+  const joints=[]; for(let s=1;s<nSeg;s++){ const zc=cuts[s];
+    const both=ringInfo(zc-Tf,zc+Tf), lo=ringInfo(zc-Tf,zc), hi=ringInfo(zc,zc+Tf);
+    lo.Rf=both.Rf; hi.Rf=both.Rf; joints.push({z:zc, lo, hi, holes:ringHoles(both)}); }
   const flatBasis=new THREE.Matrix4().makeBasis(new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,1,0));
   function halfRing(h, ring, holes, y){
     const pts=[];
@@ -532,7 +536,7 @@ function buildMold(q){
         for(const z of zl) pts.push(new THREE.Vector2(interp(ci.cz,ci.cr,z), z));
         for(let k=zl.length-1;k>=0;k--){ const z=zl[k]; pts.push(new THREE.Vector2(Math.max(interp(ci.oz,ci.or,z),interp(ci.cz,ci.cr,z)+0.6*T)+F, z)); }
         const shape=new THREE.Shape(pts); const outlineCW=THREE.ShapeUtils.isClockWise(pts);
-        const segH=z1-z0, margin=1.4;
+        const segH=z1-z0, margin=1.6;
         if(segH>2*margin){
           const nb=Math.max(1,Math.floor((segH-2*margin)/q.pitch)+1);
           for(let b=0;b<nb;b++){
@@ -551,6 +555,8 @@ function buildMold(q){
       }
       if(s===0) geos.push(halfRing(h, ringB, holesB, 0));
       if(s===nSeg-1) geos.push(halfRing(h, ringT, holesT, Htop-Tf));
+      if(s>0){ const J=joints[s-1]; geos.push(halfRing(h, J.hi, J.holes, J.z)); }
+      if(s<nSeg-1){ const J=joints[s]; geos.push(halfRing(h, J.lo, J.holes, J.z-Tf)); }
       const mid=thStart+Math.PI/2;
       parts.push({name:`Form_${h?"B":"A"}${s+1}`, geos, color:h?0xc9d2d4:0xdccfbd,
         explode:new THREE.Vector3(Math.cos(mid)*4, s*2.0, Math.sin(mid)*4)});
@@ -571,7 +577,7 @@ function buildMold(q){
   const plug=new THREE.CylinderGeometry(rh-0.04,rh-0.04,0.8,64); plug.translate(0,Htop+0.1,0);
   const head=new THREE.CylinderGeometry(rh+0.8,rh+0.8,0.3,64); head.translate(0,Htop+0.65,0);
   parts.push({name:"Stopfen", geos:[plug,head], color:0xa2794f, explode:new THREE.Vector3(0,nSeg*2+7,0)});
-  return {parts, Htop, nSeg, cuts, bolts:{side:vBolts, bottom:holesB.length, top:holesT.length}};
+  return {parts, Htop, nSeg, cuts, bolts:{side:vBolts, bottom:holesB.length, top:holesT.length, joint:joints.reduce((a,J)=>a+J.holes.length,0)}};
 }
 
 function signedVolume(g){
@@ -670,7 +676,7 @@ function update(){
     scene.add(moldGroup);
     html=`<b>Gießform</b>: ${moldRes.parts.length} Teile, ${moldRes.nSeg} Segment(e) pro Hälfte, Formhöhe ${moldRes.Htop.toFixed(1)} cm<br>
       ${rows.join("<br>")}<br>
-      <b>Schrauben</b>: ${moldRes.bolts.side+moldRes.bolts.bottom+moldRes.bolts.top}× M5×25 (${moldRes.bolts.side} Seite, ${moldRes.bolts.bottom} Boden, ${moldRes.bolts.top} Deckel)<br>
+      <b>Schrauben</b>: ${moldRes.bolts.side+moldRes.bolts.bottom+moldRes.bolts.top+moldRes.bolts.joint}× M5×25 (${moldRes.bolts.side} Seite, ${moldRes.bolts.bottom} Boden, ${moldRes.bolts.top} Deckel${moldRes.bolts.joint?", "+moldRes.bolts.joint+" Segment-Kranz":""})<br>
       <b>Druckmaterial</b> ≈ ${(pla*1.24/1000).toFixed(2)} kg PLA (massiv gerechnet)<br>
       ${fitAll?'<span class="ok">Alle Teile passen in den Bauraum.</span>':'<span class="warn">Nicht alles passt: Bauraum prüfen oder Formwand/Flansch verkleinern.</span>'}<br>
       ${jesmoniteHTML()}`;
@@ -709,10 +715,11 @@ document.getElementById("moldzip").onclick=async()=>{
 Teile:
 ${mr.parts.map(x=>"- "+x.name+".stl").join("\n")}
 Form_A1…/Form_B1…: die beiden Formhälften, von unten nach oben nummeriert.
-Segmente einer Hälfte werden verklebt. Die Hälften, die Bodenplatte und der Deckel werden mit M5×25 verschraubt
-(${mr.bolts.side} seitlich, ${mr.bolts.bottom} Boden, ${mr.bolts.top} Deckel), dazu je 2 Unterlegscheiben und 1 Flügelmutter, am besten Edelstahl A2.
+Alles wird verschraubt, nichts geklebt: M5×25 (${mr.bolts.side} seitlich, ${mr.bolts.bottom} Boden, ${mr.bolts.top} Deckel, ${mr.bolts.joint} an den Segment-Kränzen),
+dazu je 2 Unterlegscheiben und 1 Flügelmutter, am besten Edelstahl A2. Fugen innen mit Knete/Silikon abdichten.
 Bodenplatte: Der Zentrierring sitzt im Fuß der Form. Deckel: Einfüllloch mit Stopfen.
 Druck: unteres Segment aufrecht (Bodenflansch aufs Bett), oberes Segment kopfüber (Deckelflansch aufs Bett).
+Der Kranz am jeweils anderen Ende braucht außen Stützen (Baumstützen reichen).
 Die Rille im Guss markiert den Rand: bis dorthin absägen bzw. schleifen.
 
 Parameter (zum Wieder-Einlesen unter „Parameter speichern“):
