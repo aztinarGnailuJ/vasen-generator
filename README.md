@@ -40,6 +40,10 @@ Eine Rille im Hohlraum markiert den geschwungenen Rand. Der Guss wird nach dem E
 4. Jesmonite AC100 anmischen (Base : Liquid = 2,5 : 1 nach Gewicht) und in 2–3 Schichten schwenkgießen. Die Materialmenge zeigt die Seite an.
 5. Nach ca. 2 h entformen, den Rand bis zur Rille kürzen und schleifen. Für Wasser innen versiegeln oder ein Glas einsetzen.
 
+## Rotationsgussmaschine
+
+Die Ansicht „Maschine“ im Generator zeigt einen zweiachsigen Rotationsgießer, der zur aktuellen Form passt. Du drehst nur eine Kurbel, und beide Achsen laufen mit. Dazu gibt es eine live berechnete Stückliste. Bauanleitung: [MASCHINE.md](MASCHINE.md)
+
 ## Die Formeln
 
 `t` ist die relative Höhe (0 = Fuß, 1 = Rand).

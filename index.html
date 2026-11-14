@@ -84,7 +84,10 @@
     <div class="viewtoggle">
       <button id="vVase" class="on">Vase</button>
       <button id="vMold">Gießform</button>
+      <button id="vMach">Maschine</button>
       <label id="explWrap"><input type="checkbox" id="expl" checked> auseinandergezogen</label>
+      <label id="animWrap"><input type="checkbox" id="anim" checked> drehen
+        <select id="speedx" style="margin-left:4px;font:inherit"><option value="1">echtes Tempo</option><option value="4" selected>4× schneller</option><option value="10">10× schneller</option></select></label>
     </div>
     <div class="stats" id="stats"></div>
   </main>
@@ -99,6 +102,12 @@
       </div>
       <div id="refgroup"></div>
       <div class="note">Lade das Produktfoto und richte es mit Größe und Versatz so aus, dass Fuß und Rand auf den Linien liegen. Dann passt du die Form an, bis die rote Kontur auf der Silhouette sitzt.</div>
+    </details>
+    <details id="bomBox" style="display:none" open>
+      <summary>Maschine: Stückliste</summary>
+      <div class="row"><textarea id="bom" spellcheck="false" style="height:320px"></textarea></div>
+      <div class="btns"><button id="copyBom">Kopieren</button></div>
+      <div class="note">So funktioniert sie: Du drehst nur die Kurbel. Der Außenrahmen dreht sich um die waagerechte Achse. Das goldene Kegelrad rechts sitzt fest am Ständer, das Gegenrad am Außenrahmen rollt daran ab und treibt über den Zahnriemen die Innenachse. So dreht sich die Form gleichzeitig um beide Achsen. Eine krumme Übersetzung wie 1,25 : 1 sorgt dafür, dass sich das Muster erst nach mehreren Umdrehungen wiederholt und das Material überall hinkommt.</div>
     </details>
     <details>
       <summary>Parameter speichern</summary>
@@ -178,6 +187,8 @@ const P = [
   ["bedX","Bauraum X",150,400,1,256,"Drucker","","mm"],
   ["bedY","Bauraum Y",150,400,1,256,"Drucker","","mm"],
   ["bedZ","Bauraum Z (Höhe)",150,400,1,256,"Drucker","","mm"],
+  ["zInner","Riemenscheibe innen",36,60,12,48,"Maschine","60/48 = 1,25 : 1 · 60/36 = 1,67 : 1 · 60/60 = 1 : 1","Z."],
+  ["rpm","Kurbeltempo",2,15,0.5,8,"Maschine","Umdrehungen pro Minute (Außenrahmen)","U/min"],
 ];
 const MOLD_KEYS = new Set(["moldT","flW","flT","boltD","pitch","splitA","ext","bead","castW","bedX","bedY","bedZ"]);
 const REF = [
@@ -359,7 +370,7 @@ cam.position.set(70,48,90);
 const ctl=new OrbitControls(cam,renderer.domElement); ctl.enableDamping=true; ctl.target.set(0,20,0);
 scene.add(new THREE.HemisphereLight(0xffffff,0xd8cfbf,1.1));
 const sun=new THREE.DirectionalLight(0xffffff,1.6); sun.position.set(-40,80,50); sun.castShadow=true;
-sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-70,right:70,top:70,bottom:-40,near:1,far:250});
+sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-130,right:130,top:150,bottom:-60,near:1,far:400});
 scene.add(sun);
 const fill=new THREE.DirectionalLight(0xfff4e6,0.5); fill.position.set(60,30,-40); scene.add(fill);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(120,64),new THREE.ShadowMaterial({opacity:0.12}));
@@ -369,7 +380,7 @@ let mesh=null, current=null;
 
 function resize(){ const w=view.clientWidth,h=view.clientHeight; renderer.setSize(w,h); cam.aspect=w/h; cam.updateProjectionMatrix(); }
 new ResizeObserver(resize).observe(view); resize();
-(function loop(){ ctl.update(); renderer.render(scene,cam); requestAnimationFrame(loop); })();
+(function loop(){ try{ tickMachine(); }catch(e){} ctl.update(); renderer.render(scene,cam); requestAnimationFrame(loop); })();
 
 /* ---------- Silhouette ---------- */
 const pc=document.getElementById("prof"), px=pc.getContext("2d");
@@ -632,6 +643,173 @@ function download(blob,name){
   document.body.appendChild(aEl); aEl.click(); aEl.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
 
+/* ---------- Rotationsgussmaschine ---------- */
+// Prinzip: Kurbel dreht den Außenrahmen um die waagerechte Hauptachse (X).
+// Ein Kegelrad sitzt FEST am rechten Ständer; das Gegenrad (1:1) läuft am Außenrahmen mit
+// und treibt über einen GT2-Zahnriemen die Innenachse (quer zur Hauptachse).
+// Eine Kurbelbewegung -> beide Achsen drehen, Verhältnis = Zähne Riemenscheibe außen / innen.
+const MAT = {
+  alu:   new THREE.MeshStandardMaterial({color:0xb9bdc3, metalness:0.55, roughness:0.38}),
+  ply:   new THREE.MeshStandardMaterial({color:0xd8b88a, roughness:0.85}),
+  steel: new THREE.MeshStandardMaterial({color:0x8d939a, metalness:0.7, roughness:0.3}),
+  dark:  new THREE.MeshStandardMaterial({color:0x3a3d42, metalness:0.3, roughness:0.5}),
+  gear:  new THREE.MeshStandardMaterial({color:0xc9a227, metalness:0.6, roughness:0.35}),
+  belt:  new THREE.MeshStandardMaterial({color:0x1e1e1e, roughness:0.9}),
+  red:   new THREE.MeshStandardMaterial({color:0xb0412e, roughness:0.6}),
+};
+function box(w,h,d,m,x=0,y=0,z=0){ const me=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m); me.position.set(x,y,z); me.castShadow=true; me.receiveShadow=true; return me; }
+function cyl(r,len,axis,m,x=0,y=0,z=0,r2){ const g=new THREE.CylinderGeometry(r2??r,r,len,40);
+  if(axis==="x") g.rotateZ(-Math.PI/2); if(axis==="z") g.rotateX(Math.PI/2);
+  const me=new THREE.Mesh(g,m); me.position.set(x,y,z); me.castShadow=true; return me; }
+function beam(a,b,s,m){ // Profil von Punkt a nach b
+  const A=new THREE.Vector3(...a), B=new THREE.Vector3(...b), L=A.distanceTo(B);
+  const me=box(s,L,s,m); me.position.copy(A).add(B).multiplyScalar(0.5);
+  me.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), B.clone().sub(A).normalize()); return me; }
+
+function buildMachine(q, mr){
+  const t=1.8, P=3;                       // Multiplex 18 mm, Alu-Profil 30×30
+  const Htop=mr.Htop;
+  // Hüllmaß der Form (inkl. Flansche)
+  let Rm=0;
+  for(const part of mr.parts){ if(part.name==="Stopfen") continue;
+    for(const g of part.geos){ const a=g.attributes.position.array; for(let k=0;k<a.length;k+=9) Rm=Math.max(Rm,Math.hypot(a[k],a[k+2])); } }
+  const Wc=Math.ceil(2*Rm+2), Dc=Math.ceil(2*Rm+4);       // Innenmaß Käfig quer / tief
+  const yb=-Htop/2-0.5, yt=Htop/2+0.5;                     // Käfigboden (Oberkante) / Deckel-Oberkante
+  const zSide=Wc/2+t/2;
+
+  /* --- Käfig (Innenrahmen), dreht um lokale z-Achse --- */
+  const cage=new THREE.Group();
+  cage.add(box(Dc,t,Wc,MAT.ply,0,yb-t/2,0));                                  // Bodenbrett
+  const hs=yt-(yb-t);
+  for(const s of [-1,1]) cage.add(box(Dc,hs,t,MAT.ply,0,(yt+yb-t)/2,s*zSide)); // Seitenwände
+  cage.add(box(8,t,Wc+2*t,MAT.ply,0,yt+t/2,0));                               // Querholm oben
+  for(const s of [-1,1]) cage.add(box(4.2,4.2,1.4,MAT.dark,0,0,s*(Wc/2+t+0.7))); // Wellenflansch SHF12
+  // Form eingebaut (zusammengesetzt)
+  const moldG=new THREE.Group();
+  for(const part of mr.parts){ const m=new THREE.MeshStandardMaterial({color:part.color,roughness:0.75,side:THREE.DoubleSide});
+    for(const g of part.geos){ const me=new THREE.Mesh(g,m); me.castShadow=true; moldG.add(me); } }
+  moldG.position.y=-Htop/2; moldG.rotation.y=q.splitA*deg;   // Löcher 90°/270° unter dem Querholm
+  cage.add(moldG);
+  // Schwenkradius des Käfigs um seine Achse
+  let Ri=0; for(const x of [-Dc/2,Dc/2]) for(const y of [yb-t,yt+t]) Ri=Math.max(Ri,Math.hypot(x,y));
+  Ri=Math.max(Ri,Math.hypot(4,yt+t))+2.5;
+
+  /* --- Außenrahmen, dreht um X --- */
+  const Uo=Wc/2+t+1.4+2.6+P/2;            // Mitte Längsprofil (Lagerseite)
+  const Xo=Ri+1+P/2;                       // Mitte Stirnprofil
+  const outer=new THREE.Group();
+  for(const s of [-1,1]) outer.add(box(2*Xo+P,P,P,MAT.alu,0,0,s*Uo));
+  for(const s of [-1,1]) outer.add(box(P,P,2*Uo-P,MAT.alu,s*Xo,0,0));
+  for(const s of [-1,1]) outer.add(box(5,5,1.2,MAT.dark,0,0,s*(Uo-P/2-0.6)));          // Flanschlager KFL001 Innenachse
+  const zBelt=Uo+P/2+2.2;
+  { const zi=Wc/2+t; outer.add(cyl(0.6, Uo+1-zi, "z", MAT.steel, 0,0,-(Uo+1+zi)/2));      // Innenachse links
+    outer.add(cyl(0.6, zBelt+0.8-zi, "z", MAT.steel, 0,0,(zBelt+0.8+zi)/2)); }            // Innenachse rechts (bis Riemenscheibe)
+  for(const s of [-1,1]) outer.add(box(1.4,4.2,4.2,MAT.dark,s*(Xo+P/2+0.7),0,0));      // Wellenflansch Hauptachse
+  // Kegelrad-Gegenrad + Welle + Lagerbock am Außenrahmen
+  const xg=Xo+P/2+3.2, rg=1.9;
+  const pinShaftLen=zBelt+0.8-1.2;
+  const pinion=new THREE.Group(); pinion.position.set(xg,0,0);
+  pinion.add(cyl(0.6,pinShaftLen,"z",MAT.steel,0,0,1.2+pinShaftLen/2));
+  pinion.add(cyl(rg,1.2,"z",MAT.gear,0,0,1.6+0.6, 0.9));                                // Kegelrad (Gegenrad)
+  const zP1=60, zP2=Math.round(q.zInner);
+  const r1=zP1*0.2/(2*Math.PI), r2=zP2*0.2/(2*Math.PI);
+  pinion.add(cyl(r1,1.2,"z",MAT.dark,0,0,zBelt));                                        // Riemenscheibe außen
+  outer.add(pinion);
+  for(const zz of [Uo-P/2-0.6, 4.5]) outer.add(box(1.2,5,5,MAT.dark,xg,0,zz));         // Lagerböcke (KFL001) am Ausleger
+  outer.add(box(xg-Xo+1,1.2,5,MAT.alu,(Xo+xg)/2,-2.6,Uo-P/2-0.6));                     // Ausleger-Winkel
+  outer.add(box(xg-Xo+1,1.2,5,MAT.alu,(Xo+xg)/2,-2.6,4.5));
+  outer.add(box(1.2,1.2,Uo-P/2-5,MAT.alu,xg,-2.6,(Uo-P/2+4.5)/2));
+  const pulley2=cyl(r2,1.2,"z",MAT.dark,0,0,zBelt); outer.add(pulley2);                // Riemenscheibe innen
+  // Riemen
+  for(const s of [-1,1]) outer.add(beam([0,s*r2,zBelt],[xg,s*r1,zBelt],0.25,MAT.belt));
+  // Spannrolle
+  outer.add(cyl(0.9,1.0,"z",MAT.steel,xg*0.55,r1+0.9,zBelt));
+  outer.add(cage);
+
+  /* --- Ständer (fest) --- */
+  const RotR=Math.max(Math.hypot(Ri, Wc/2+t+1.4), Math.hypot(Uo+P/2, P/2), zBelt+1.5, Math.hypot(r1+1, zBelt+1))+2;
+  const Hax=Math.ceil(RotR+P+5);
+  const Xs=Xo+P/2+9;
+  const Lf=Math.ceil(Math.max(60,1.15*Hax));
+  const stand=new THREE.Group();
+  for(const s of [-1,1]){
+    stand.add(box(P,Hax-3-P,P,MAT.alu,s*Xs,P+(Hax-3-P)/2,0));                   // Pfosten
+    stand.add(box(P,P,Lf,MAT.alu,s*Xs,P/2,0));                                  // Fußquerträger
+    stand.add(box(3.6,3,9.5,MAT.dark,s*Xs,Hax-1.5,0));                          // Stehlager KP001
+    for(const z of [-1,1]) stand.add(beam([s*Xs,P,z*0.36*Lf],[s*Xs,0.5*Hax,0],P*0.95,MAT.alu)); // Streben
+  }
+  for(const z of [-1,1]) stand.add(box(2*Xs-P,P,P,MAT.alu,0,P/2,z*(Lf/2-P/2)));   // Bodenlängsträger
+  // Hauptachse (zwei Stummel)
+  stand.add(cyl(0.6, Xs-Xo+4, "x", MAT.steel, -(Xo+Xs+4)/2, Hax, 0));
+  stand.add(cyl(0.6, Xs-Xo+2, "x", MAT.steel, (Xo+Xs+2)/2, Hax, 0));
+  // festes Kegelrad am rechten Pfosten
+  stand.add(cyl(rg,1.2,"x",MAT.gear,xg+0.6+0.9+0.6,Hax,0, 0.9).rotateZ(Math.PI));
+  stand.add(box(Xs-P/2-(xg+2.7),5,5,MAT.dark,(Xs-P/2+xg+2.7)/2,Hax,0));       // Halterung Kegelrad
+  // Kurbel links
+  const crank=new THREE.Group(); crank.position.set(-(Xs+4.5),Hax,0);
+  crank.add(box(1.2,15,2.4,MAT.red,0,-7.5,0)); crank.add(cyl(1.1,8,"x",MAT.red,-4,-14.5,0));
+  stand.add(crank);
+
+  outer.position.set(0,Hax,0);
+  const ratio=zP1/zP2;
+  // Stückliste
+  const mm=v=>Math.round(v*10);
+  const Lshaft=(Xs-Xo+6);
+  const belt=Math.ceil((2*xg + Math.PI*(r1+r2))*10/2)*2+40;
+  const bom={
+    dims:{W:mm(2*Xs+P+20), D:mm(Lf), H:mm(Hax+RotR), Hax:mm(Hax), ratio},
+    text:
+`ROTATIONSGUSSMASCHINE – Stückliste für die aktuelle Form (${q.H} cm)
+Außenmaße ca. ${mm(2*Xs+P+20)} × ${mm(Lf)} × ${mm(Hax+RotR)} mm (B×T×H), Achshöhe ${mm(Hax)} mm
+Übersetzung Innen- zu Außenachse = ${ratio.toFixed(2)} : 1 (60 Z. / ${zP2} Z.)
+
+ALU-SYSTEMPROFIL 30×30, NUT 8 (auf Maß bestellt)
+  Außenrahmen:  2 × ${mm(2*Xo+P)} mm (längs)   2 × ${mm(2*Uo-P)} mm (quer)
+  Ständer:      2 × ${mm(Hax-3-P)} mm (Pfosten)  2 × ${mm(Lf)} mm (Fuß)
+                2 × ${mm(2*Xs-P)} mm (Bodenlängsträger)  4 × ${mm(Math.hypot(0.36*Lf,0.5*Hax-P))} mm (Streben, Enden 35°/55° gesägt oder mit Gelenkwinkeln)
+  Ausleger:     1 × ${mm(Uo-P/2-5)} mm (oder Flachalu 30×5)
+  Winkel 30 Nut 8: 16 Stück, Gelenkwinkel 30: 8 Stück, Nutensteine M6 + Schrauben M6×12: ca. 60
+
+MULTIPLEX BIRKE 18 mm (Käfig)
+  Bodenbrett     ${mm(Dc)} × ${mm(Wc)} mm   – mit 6 Löchern Ø5,5 im Lochkreis der Bodenplatte
+  Seitenwände 2× ${mm(Dc)} × ${mm(hs)} mm
+  Querholm       80 × ${mm(Wc+2*t)} mm  – Mittelloch Ø50 (Stopfen), 2 Löcher Ø5,5 (Deckel 90°/270°)
+
+WELLEN & LAGER (alles 12 mm)
+  Präzisionswelle Ø12 h6: 2 × ${mm(Lshaft)} mm (Hauptachse) · 2 × ${mm(zBelt-Wc/2-t+2)} mm (Innenachse) · 1 × ${mm(pinShaftLen+1)} mm (Gegenrad)
+  2 × Stehlager KP001 (Ständer)  ·  4 × Flanschlager KFL001 (Innenachse 2, Gegenrad 2)
+  4 × Wellenflansch / Wellenhalter SHF12 (Hauptachse am Außenrahmen 2, Innenachse am Käfig 2)
+
+ANTRIEB
+  Kegelradpaar 1:1 (Modul 1,5, ca. 25 Z.), Bohrung 12 – das eine Rad wird fest am rechten Pfosten
+    verschraubt, Bohrung auf 13 mm aufreiben, damit die Hauptachse frei durchläuft
+  GT2-Riemenscheiben, 10 mm breit, Bohrung 12: 1 × 60 Z. (Gegenrad-Welle), innen wahlweise 48 Z. (1,25:1) oder 36 Z. (1,67:1)
+  GT2-Riemen 10 mm, offen, ca. ${belt} mm + 2 Riemenklemmen, 1 Spannrolle (glatt, mit Langloch-Halter)
+  Kurbel für Welle 12 mm (oder optional: 12-V-Schneckengetriebemotor 8–10 U/min + Kupplung 12/Motorwelle)
+
+FORM-BEFESTIGUNG
+  6 × M5×45 (Bodenbrett + Bodenplatte + Flansch, ersetzen dort die M5×25)
+  2 × M5×40 (Querholm + Deckel + Flansch)
+  4 × Einschlagmutter M6 + 4 × Sterngriffschraube M6×30 (Querholm an den Seitenwänden)
+  je Schraube 1 Flügelmutter + 2 Scheiben (Edelstahl A2)
+`};
+  return {stand, outer, cage, pinion, pulley2, ratio, Hax, bom, Lf, Xs};
+}
+
+let machine=null, machineGroup=null, mAngle=0, lastT=performance.now();
+function tickMachine(){
+  const now=performance.now(), dt=Math.min(0.1,(now-lastT)/1000); lastT=now;
+  if(!machine || viewMode!=="machine") return;
+  if(document.getElementById("anim").checked){
+    const w=p.rpm*2*Math.PI/60*(+document.getElementById("speedx").value);
+    mAngle+=w*dt;
+  }
+  machine.outer.rotation.x=mAngle;
+  machine.cage.rotation.z=mAngle*machine.ratio;     // relativ zum Außenrahmen
+  machine.pinion.rotation.z=mAngle;                 // Gegenrad rollt am festen Rad ab
+  machine.pulley2.rotation.z=mAngle*machine.ratio;
+}
+
 /* ---------- Update ---------- */
 let viewMode="vase", moldRes=null, moldGroup=null, moldDirty=true;
 let pending=false, lastChanged=null;
@@ -651,12 +829,23 @@ function update(){
   const res=buildGeometry(p); current=res;
   if(mesh){ mesh.geometry.dispose(); scene.remove(mesh); mesh=null; }
   if(moldGroup){ moldGroup.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); scene.remove(moldGroup); moldGroup=null; }
+  if(machineGroup){ machineGroup.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); scene.remove(machineGroup); machineGroup=null; machine=null; }
   let html="";
   if(viewMode==="vase"){
     mesh=new THREE.Mesh(res.geo,mat); mesh.castShadow=true; mesh.receiveShadow=true; scene.add(mesh);
     const s=res.stats;
     html=`<b>Ø max</b> ${(s.maxR*2).toFixed(1)} cm &nbsp; <b>Höhe</b> ${s.minTop.toFixed(1)}–${s.maxTop.toFixed(1)} cm<br>
      <b>Fassungsvermögen</b> ≈ ${(s.cap/1000).toFixed(2)} l<br>${jesmoniteHTML()}`;
+  }else if(viewMode==="machine"){
+    moldRes=buildMold(p);
+    machine=buildMachine(p, moldRes);
+    machineGroup=new THREE.Group(); machineGroup.add(machine.stand, machine.outer); scene.add(machineGroup);
+    const d=machine.bom.dims;
+    document.getElementById("bom").value=machine.bom.text;
+    html=`<b>Rotationsgussmaschine</b> für diese Form<br>
+      Außenmaße ca. ${d.W}×${d.D}×${d.H} mm, Achshöhe ${d.Hax} mm<br>
+      Übersetzung innen : außen = <b>${d.ratio.toFixed(2)} : 1</b>, Kurbel ${p.rpm} U/min → Innenachse ${(p.rpm*d.ratio).toFixed(1)} U/min relativ<br>
+      Eine Kurbelbewegung dreht beide Achsen. Die Stückliste steht rechts.`;
   }else{
     moldRes=buildMold(p); moldDirty=false;
     moldGroup=new THREE.Group();
@@ -692,12 +881,20 @@ function setView(v){
   viewMode=v;
   document.getElementById("vVase").classList.toggle("on",v==="vase");
   document.getElementById("vMold").classList.toggle("on",v==="mold");
+  document.getElementById("vMach").classList.toggle("on",v==="machine");
   document.getElementById("explWrap").style.display=v==="mold"?"":"none";
-  if(v==="mold"){ cam.position.set(100,62,125); ctl.target.set(0,24,0); } else { cam.position.set(70,48,90); ctl.target.set(0,20,0); }
+  document.getElementById("animWrap").style.display=v==="machine"?"":"none";
+  document.getElementById("bomBox").style.display=v==="machine"?"":"none";
+  if(v==="mold"){ cam.position.set(100,62,125); ctl.target.set(0,24,0); }
+  else if(v==="machine"){ const s=p.H/42; cam.position.set(150*s+60,110*s+30,190*s+70); ctl.target.set(0,40*s+10,0); }
+  else { cam.position.set(70,48,90); ctl.target.set(0,20,0); }
   schedule();
 }
 document.getElementById("vVase").onclick=()=>setView("vase");
 document.getElementById("vMold").onclick=()=>setView("mold");
+document.getElementById("vMach").onclick=()=>setView("machine");
+document.getElementById("animWrap").style.display="none";
+document.getElementById("copyBom").onclick=async()=>{ const t=document.getElementById("bom"); try{ await navigator.clipboard.writeText(t.value);}catch(e){ t.select(); document.execCommand("copy"); } };
 document.getElementById("expl").onchange=()=>schedule();
 document.getElementById("explWrap").style.display="none";
 
