@@ -7,7 +7,7 @@ Ein zweiachsiger Rotationsgießer, den du mit **einer Kurbel** antreibst. Die Ma
 ## Prinzip
 
 1. **Hauptachse (waagerecht):** Die Kurbel dreht den Außenrahmen aus Alu-Profil 30×30 in zwei Stehlagern am Ständer.
-2. **Innenachse (quer dazu):** Der Käfig aus Multiplex mit der Form ist im Außenrahmen gelagert.
+2. **Innenachse (quer dazu):** Der Spannrahmen mit der Form ist im Außenrahmen gelagert.
 3. **Kopplung:** Ein Kegelrad ist **fest** am rechten Ständerpfosten verschraubt. Das Gegenrad (1:1) sitzt auf einer Welle am Außenrahmen. Wenn der Rahmen sich dreht, rollt das Gegenrad am festen Rad ab und dreht sich mit. Ein GT2-Zahnriemen überträgt diese Drehung auf die Innenachse.
 4. **Übersetzung:** Sie ergibt sich aus den Riemenscheiben (60 Z. außen / 48 Z. innen = 1,25 : 1). Mit einer krummen Übersetzung wiederholt sich die Bewegung erst nach mehreren Umdrehungen, und das Material verteilt sich gleichmäßig. Für verwinkeltere Formen tauschst du die innere Scheibe gegen 36 Z. (1,67 : 1).
 
@@ -49,5 +49,5 @@ Ein zweiachsiger Rotationsgießer, den du mit **einer Kurbel** antreibst. Die Ma
 ## Sicherheit
 
 - Die Form mit Material wiegt bis zu ca. 6 kg. Prüfe vor dem ersten Guss mit der leeren Form, dass sich alles frei dreht.
-- Die Innenachse liegt auf halber Formhöhe, damit der Käfig ungefähr ausgewuchtet ist. Läuft die Kurbel deutlich ungleichmäßig, gleichst du das mit einem Gewicht an der leichten Seite des Käfigs aus.
+- Die Form sitzt mittig zur Innenachse, damit ist der Spannrahmen ungefähr ausgewuchtet. Läuft die Kurbel deutlich ungleichmäßig, verschiebst du die Form auf den Gewindestangen ein Stück.
 - Bei Motorbetrieb: Finger weg vom Riemen und vom Kegelrad, eine einfache Abdeckung aus Plexi oder Blech ist sinnvoll.
