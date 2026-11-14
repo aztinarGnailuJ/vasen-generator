@@ -42,7 +42,7 @@ Eine Rille im Hohlraum markiert den geschwungenen Rand. Der Guss wird nach dem E
 
 ## Rotationsgussmaschine
 
-Die Ansicht „Maschine“ im Generator zeigt einen zweiachsigen Rotationsgießer, der zur aktuellen Form passt. Du drehst nur eine Kurbel, und beide Achsen laufen mit. Dazu gibt es eine live berechnete Stückliste. Bauanleitung: [MASCHINE.md](MASCHINE.md)
+Die Ansicht „Maschine“ im Generator zeigt einen zweiachsigen Rotationsgießer. Du drehst nur eine Kurbel, und beide Achsen laufen mit. Die Maschine wird einmal für die größte Form gebaut, kleinere Formen spannst du im verstellbaren Spannrahmen ein. Zum Eingießen arretierst du sie mit Rastbolzen. Dazu gibt es eine live berechnete Stückliste. Bauanleitung: [MASCHINE.md](MASCHINE.md)
 
 ## Die Formeln
 

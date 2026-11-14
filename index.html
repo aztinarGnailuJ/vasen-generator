@@ -88,6 +88,7 @@
       <label id="explWrap"><input type="checkbox" id="expl" checked> auseinandergezogen</label>
       <label id="animWrap"><input type="checkbox" id="anim" checked> drehen
         <select id="speedx" style="margin-left:4px;font:inherit"><option value="1">echtes Tempo</option><option value="4" selected>4× schneller</option><option value="10">10× schneller</option></select></label>
+      <button id="fillPose" title="Rahmen waagerecht, Form senkrecht, Einfüllloch oben">Einfüllstellung</button>
     </div>
     <div class="stats" id="stats"></div>
   </main>
@@ -107,7 +108,7 @@
       <summary>Maschine: Stückliste</summary>
       <div class="row"><textarea id="bom" spellcheck="false" style="height:320px"></textarea></div>
       <div class="btns"><button id="copyBom">Kopieren</button></div>
-      <div class="note">So funktioniert sie: Du drehst nur die Kurbel. Der Außenrahmen dreht sich um die waagerechte Achse. Das goldene Kegelrad rechts sitzt fest am Ständer, das Gegenrad am Außenrahmen rollt daran ab und treibt über den Zahnriemen die Innenachse. So dreht sich die Form gleichzeitig um beide Achsen. Eine krumme Übersetzung wie 1,25 : 1 sorgt dafür, dass sich das Muster erst nach mehreren Umdrehungen wiederholt und das Material überall hinkommt.</div>
+      <div class="note">So funktioniert sie: Du drehst nur die Kurbel. Der Außenrahmen dreht sich um die waagerechte Achse. Das goldene Kegelrad rechts sitzt fest am Ständer, das Gegenrad am Außenrahmen rollt daran ab und treibt über den Zahnriemen die Innenachse. So dreht sich die Form gleichzeitig um beide Achsen.<br><br><b>Einfüllen im eingespannten Zustand:</b> (1) Rahmen waagerecht kurbeln und den Rastbolzen am linken Pfosten einrasten. (2) Den Kupplungsbolzen an der inneren Riemenscheibe ziehen, dann dreht sich die Form frei. (3) Die Form senkrecht drehen, bis der Bolzen am Längsprofil ins Joch rastet. Das Einfüllloch zeigt jetzt nach oben, durch das Loch in der Druckplatte. (4) Eingießen und Stopfen setzen. (5) Die Kupplung wieder einrasten, Bolzen 3 und 1 lösen, kurbeln.<br><br> Eine krumme Übersetzung wie 1,25 : 1 sorgt dafür, dass sich das Muster erst nach mehreren Umdrehungen wiederholt und das Material überall hinkommt.</div>
     </details>
     <details>
       <summary>Parameter speichern</summary>
@@ -189,6 +190,7 @@ const P = [
   ["bedZ","Bauraum Z (Höhe)",150,400,1,256,"Drucker","","mm"],
   ["zInner","Riemenscheibe innen",36,60,12,48,"Maschine","60/48 = 1,25 : 1 · 60/36 = 1,67 : 1 · 60/60 = 1 : 1","Z."],
   ["rpm","Kurbeltempo",2,15,0.5,8,"Maschine","Umdrehungen pro Minute (Außenrahmen)","U/min"],
+  ["maxH","Maschine ausgelegt bis",20,45,1,42,"Maschine","Größte Vase, die hineinpassen soll. Alle kleineren passen auch.","cm"],
 ];
 const MOLD_KEYS = new Set(["moldT","flW","flT","boltD","pitch","splitA","ext","bead","castW","bedX","bedY","bedZ"]);
 const REF = [
@@ -668,132 +670,169 @@ function beam(a,b,s,m){ // Profil von Punkt a nach b
 
 function buildMachine(q, mr){
   const t=1.8, P=3;                       // Multiplex 18 mm, Alu-Profil 30×30
-  const Htop=mr.Htop;
-  // Hüllmaß der Form (inkl. Flansche)
-  let Rm=0;
+  const HtopC=mr.Htop;
+  // Hüllmaß der aktuellen Form (inkl. Flansche)
+  let RmC=0;
   for(const part of mr.parts){ if(part.name==="Stopfen") continue;
-    for(const g of part.geos){ const a=g.attributes.position.array; for(let k=0;k<a.length;k+=9) Rm=Math.max(Rm,Math.hypot(a[k],a[k+2])); } }
-  const Wc=Math.ceil(2*Rm+2), Dc=Math.ceil(2*Rm+4);       // Innenmaß Käfig quer / tief
-  const yb=-Htop/2-0.5, yt=Htop/2+0.5;                     // Käfigboden (Oberkante) / Deckel-Oberkante
-  const zSide=Wc/2+t/2;
+    for(const g of part.geos){ const a=g.attributes.position.array; for(let k=0;k<a.length;k+=9) RmC=Math.max(RmC,Math.hypot(a[k],a[k+2])); } }
+  // Auslegung für die größte Form (Maschine wird einmal gebaut, kleinere Formen passen auch)
+  const s=q.maxH/q.H, FT=q.flW+q.moldT;
+  const RmMax=Math.max(RmC,(RmC-FT)*s+FT);
+  const HmaxTot=Math.max(HtopC,HtopC*s)+1.3;            // + Bodenplatte, Deckel, Stopfenkopf
+  const fits=q.H<=q.maxH+0.01;
+  const Sq=Math.ceil(Math.SQRT2*(RmMax+1.5)*2)/2;       // Abstand der Gewindestangen
+  const Pl=Sq+5;                                         // Plattengröße
+  const Lr=Math.ceil(HmaxTot+2*t+2*5);                   // Gewindestangenlänge
+  const HcurTot=HtopC+1.0;
+  const yb=-HcurTot/2, yt=yb+HcurTot;                    // Form mittig zur Innenachse eingespannt
 
-  /* --- Käfig (Innenrahmen), dreht um lokale z-Achse --- */
+  /* --- Spannrahmen (Innenrahmen), dreht um lokale z-Achse --- */
   const cage=new THREE.Group();
-  cage.add(box(Dc,t,Wc,MAT.ply,0,yb-t/2,0));                                  // Bodenbrett
-  const hs=yt-(yb-t);
-  for(const s of [-1,1]) cage.add(box(Dc,hs,t,MAT.ply,0,(yt+yb-t)/2,s*zSide)); // Seitenwände
-  cage.add(box(8,t,Wc+2*t,MAT.ply,0,yt+t/2,0));                               // Querholm oben
-  for(const s of [-1,1]) cage.add(box(4.2,4.2,1.4,MAT.dark,0,0,s*(Wc/2+t+0.7))); // Wellenflansch SHF12
-  // Form eingebaut (zusammengesetzt)
+  const nut=(x,y,z)=>{ const n=new THREE.Mesh(new THREE.CylinderGeometry(0.95,0.95,0.8,6),MAT.steel); n.position.set(x,y,z); return n; };
+  for(const x of [-Sq/2,Sq/2]) for(const z of [-Sq/2,Sq/2]){
+    cage.add(cyl(0.5,Lr,"y",MAT.steel,x,0,z));                                         // Gewindestange M10
+    for(const y of [yb-t-0.4, yb+0.4, yt-0.4, yt+t+0.4]) cage.add(nut(x,y,z));        // Muttern an den Platten
+    for(const y of [-2.4,2.4]) cage.add(nut(x,y,z));                                   // Muttern am Joch
+  }
+  cage.add(box(Pl,t,Pl,MAT.ply,0,yb-t/2,0));                                           // Bodenplatte (verschiebbar)
+  // Druckplatte mit Einfüllloch: als Rahmen um das Loch dargestellt
+  { const g=new THREE.Group(), hw=2.5;
+    g.add(box(Pl,t,(Pl-2*hw)/2,MAT.ply,0,0,(Pl/2+hw)/2)); g.add(box(Pl,t,(Pl-2*hw)/2,MAT.ply,0,0,-(Pl/2+hw)/2));
+    g.add(box((Pl-2*hw)/2,t,2*hw,MAT.ply,(Pl/2+hw)/2,0,0)); g.add(box((Pl-2*hw)/2,t,2*hw,MAT.ply,-(Pl/2+hw)/2,0,0));
+    g.position.y=yt+t/2; cage.add(g); }
+  for(const sz of [-1,1]){
+    cage.add(box(Sq+4,4,0.8,MAT.alu,0,0,sz*(Sq/2+0.9)));                              // Joch (Flachalu 40×8)
+    cage.add(box(4.2,4.2,1.4,MAT.dark,0,0,sz*(Sq/2+1.3+0.7)));                        // Wellenflansch SHF12
+  }
+  // Form eingebaut
   const moldG=new THREE.Group();
   for(const part of mr.parts){ const m=new THREE.MeshStandardMaterial({color:part.color,roughness:0.75,side:THREE.DoubleSide});
     for(const g of part.geos){ const me=new THREE.Mesh(g,m); me.castShadow=true; moldG.add(me); } }
-  moldG.position.y=-Htop/2; moldG.rotation.y=q.splitA*deg;   // Löcher 90°/270° unter dem Querholm
+  moldG.position.y=yb+0.5; moldG.rotation.y=q.splitA*deg;
   cage.add(moldG);
-  // Schwenkradius des Käfigs um seine Achse
-  let Ri=0; for(const x of [-Dc/2,Dc/2]) for(const y of [yb-t,yt+t]) Ri=Math.max(Ri,Math.hypot(x,y));
-  Ri=Math.max(Ri,Math.hypot(4,yt+t))+2.5;
+  // Rastloch im Joch für die Käfig-Arretierung
+  const Ri=Math.hypot(Pl/2,Lr/2)+2.5;
+  const zCage=Sq/2+1.3+1.4;
 
   /* --- Außenrahmen, dreht um X --- */
-  const Uo=Wc/2+t+1.4+2.6+P/2;            // Mitte Längsprofil (Lagerseite)
-  const Xo=Ri+1+P/2;                       // Mitte Stirnprofil
+  const Uo=zCage+2.6+P/2;
+  const Xo=Ri+1+P/2;
   const outer=new THREE.Group();
-  for(const s of [-1,1]) outer.add(box(2*Xo+P,P,P,MAT.alu,0,0,s*Uo));
-  for(const s of [-1,1]) outer.add(box(P,P,2*Uo-P,MAT.alu,s*Xo,0,0));
-  for(const s of [-1,1]) outer.add(box(5,5,1.2,MAT.dark,0,0,s*(Uo-P/2-0.6)));          // Flanschlager KFL001 Innenachse
+  for(const sz of [-1,1]) outer.add(box(2*Xo+P,P,P,MAT.alu,0,0,sz*Uo));
+  for(const sx of [-1,1]) outer.add(box(P,P,2*Uo-P,MAT.alu,sx*Xo,0,0));
+  for(const sz of [-1,1]) outer.add(box(5,5,1.2,MAT.dark,0,0,sz*(Uo-P/2-0.6)));         // Flanschlager KFL001 Innenachse
   const zBelt=Uo+P/2+2.2;
-  { const zi=Wc/2+t; outer.add(cyl(0.6, Uo+1-zi, "z", MAT.steel, 0,0,-(Uo+1+zi)/2));      // Innenachse links
-    outer.add(cyl(0.6, zBelt+0.8-zi, "z", MAT.steel, 0,0,(zBelt+0.8+zi)/2)); }            // Innenachse rechts (bis Riemenscheibe)
-  for(const s of [-1,1]) outer.add(box(1.4,4.2,4.2,MAT.dark,s*(Xo+P/2+0.7),0,0));      // Wellenflansch Hauptachse
-  // Kegelrad-Gegenrad + Welle + Lagerbock am Außenrahmen
+  outer.add(cyl(0.6, Uo+1-zCage+1.4, "z", MAT.steel, 0,0,-(Uo+1+zCage-1.4)/2));
+  outer.add(cyl(0.6, zBelt+0.8-zCage+1.4, "z", MAT.steel, 0,0,(zBelt+0.8+zCage-1.4)/2));
+  for(const sx of [-1,1]) outer.add(box(1.4,4.2,4.2,MAT.dark,sx*(Xo+P/2+0.7),0,0));     // Wellenflansch Hauptachse
   const xg=Xo+P/2+3.2, rg=1.9;
   const pinShaftLen=zBelt+0.8-1.2;
   const pinion=new THREE.Group(); pinion.position.set(xg,0,0);
   pinion.add(cyl(0.6,pinShaftLen,"z",MAT.steel,0,0,1.2+pinShaftLen/2));
-  pinion.add(cyl(rg,1.2,"z",MAT.gear,0,0,1.6+0.6, 0.9));                                // Kegelrad (Gegenrad)
+  pinion.add(cyl(rg,1.2,"z",MAT.gear,0,0,2.2, 0.9));
   const zP1=60, zP2=Math.round(q.zInner);
   const r1=zP1*0.2/(2*Math.PI), r2=zP2*0.2/(2*Math.PI);
-  pinion.add(cyl(r1,1.2,"z",MAT.dark,0,0,zBelt));                                        // Riemenscheibe außen
+  pinion.add(cyl(r1,1.2,"z",MAT.dark,0,0,zBelt));
   outer.add(pinion);
-  for(const zz of [Uo-P/2-0.6, 4.5]) outer.add(box(1.2,5,5,MAT.dark,xg,0,zz));         // Lagerböcke (KFL001) am Ausleger
-  outer.add(box(xg-Xo+1,1.2,5,MAT.alu,(Xo+xg)/2,-2.6,Uo-P/2-0.6));                     // Ausleger-Winkel
+  for(const zz of [Uo-P/2-0.6, 4.5]) outer.add(box(1.2,5,5,MAT.dark,xg,0,zz));
+  outer.add(box(xg-Xo+1,1.2,5,MAT.alu,(Xo+xg)/2,-2.6,Uo-P/2-0.6));
   outer.add(box(xg-Xo+1,1.2,5,MAT.alu,(Xo+xg)/2,-2.6,4.5));
   outer.add(box(1.2,1.2,Uo-P/2-5,MAT.alu,xg,-2.6,(Uo-P/2+4.5)/2));
-  const pulley2=cyl(r2,1.2,"z",MAT.dark,0,0,zBelt); outer.add(pulley2);                // Riemenscheibe innen
-  // Riemen
-  for(const s of [-1,1]) outer.add(beam([0,s*r2,zBelt],[xg,s*r1,zBelt],0.25,MAT.belt));
-  // Spannrolle
+  // Riemenscheibe innen = Rastkupplung (lose auf der Welle, Rastbolzen greift in Rastscheibe)
+  const pulley2=new THREE.Group(); pulley2.position.set(0,0,zBelt);
+  pulley2.add(cyl(r2,1.2,"z",MAT.dark));
+  pulley2.add(cyl(r2+1.6,0.5,"z",MAT.alu,0,0,-1.0));                                    // Rastscheibe (sitzt fest auf der Welle)
+  pulley2.add(cyl(0.45,2.2,"z",MAT.red,0,r2-0.3,1.4)); pulley2.add(cyl(0.9,0.8,"z",MAT.red,0,r2-0.3,2.8)); // Rastbolzen Kupplung
+  outer.add(pulley2);
+  for(const sy of [-1,1]) outer.add(beam([0,sy*r2,zBelt],[xg,sy*r1,zBelt],0.25,MAT.belt));
   outer.add(cyl(0.9,1.0,"z",MAT.steel,xg*0.55,r1+0.9,zBelt));
+  // Käfig-Arretierung am Längsprofil (greift ins Joch, wenn die Form senkrecht steht)
+  outer.add(box(4,1.2,P,MAT.alu,Sq/2-1,P/2+0.6,-Uo));
+  outer.add(cyl(0.45,3,"y",MAT.red,Sq/2-1,P/2+1.8,-Uo)); outer.add(cyl(0.9,0.8,"y",MAT.red,Sq/2-1,P/2+3.6,-Uo));
   outer.add(cage);
 
   /* --- Ständer (fest) --- */
-  const RotR=Math.max(Math.hypot(Ri, Wc/2+t+1.4), Math.hypot(Uo+P/2, P/2), zBelt+1.5, Math.hypot(r1+1, zBelt+1))+2;
+  const RotR=Math.max(Math.hypot(Ri, zCage), Math.hypot(Uo+P/2, P/2+4), zBelt+3, Math.hypot(r2+2.5, zBelt+3))+2;
   const Hax=Math.ceil(RotR+P+5);
   const Xs=Xo+P/2+9;
-  const Lf=Math.ceil(Math.max(60,1.15*Hax));
+  const Lf=Math.ceil(Math.max(55,1.15*Hax));
   const stand=new THREE.Group();
-  for(const s of [-1,1]){
-    stand.add(box(P,Hax-3-P,P,MAT.alu,s*Xs,P+(Hax-3-P)/2,0));                   // Pfosten
-    stand.add(box(P,P,Lf,MAT.alu,s*Xs,P/2,0));                                  // Fußquerträger
-    stand.add(box(3.6,3,9.5,MAT.dark,s*Xs,Hax-1.5,0));                          // Stehlager KP001
-    for(const z of [-1,1]) stand.add(beam([s*Xs,P,z*0.36*Lf],[s*Xs,0.5*Hax,0],P*0.95,MAT.alu)); // Streben
+  for(const sx of [-1,1]){
+    stand.add(box(P,Hax-3-P,P,MAT.alu,sx*Xs,P+(Hax-3-P)/2,0));
+    stand.add(box(P,P,Lf,MAT.alu,sx*Xs,P/2,0));
+    stand.add(box(3.6,3,9.5,MAT.dark,sx*Xs,Hax-1.5,0));
+    for(const z of [-1,1]) stand.add(beam([sx*Xs,P,z*0.36*Lf],[sx*Xs,0.5*Hax,0],P*0.95,MAT.alu));
   }
-  for(const z of [-1,1]) stand.add(box(2*Xs-P,P,P,MAT.alu,0,P/2,z*(Lf/2-P/2)));   // Bodenlängsträger
-  // Hauptachse (zwei Stummel)
+  for(const z of [-1,1]) stand.add(box(2*Xs-P,P,P,MAT.alu,0,P/2,z*(Lf/2-P/2)));
   stand.add(cyl(0.6, Xs-Xo+4, "x", MAT.steel, -(Xo+Xs+4)/2, Hax, 0));
   stand.add(cyl(0.6, Xs-Xo+2, "x", MAT.steel, (Xo+Xs+2)/2, Hax, 0));
-  // festes Kegelrad am rechten Pfosten
-  stand.add(cyl(rg,1.2,"x",MAT.gear,xg+0.6+0.9+0.6,Hax,0, 0.9).rotateZ(Math.PI));
-  stand.add(box(Xs-P/2-(xg+2.7),5,5,MAT.dark,(Xs-P/2+xg+2.7)/2,Hax,0));       // Halterung Kegelrad
-  // Kurbel links
+  stand.add(cyl(rg,1.2,"x",MAT.gear,xg+2.1,Hax,0, 0.9).rotateZ(Math.PI));
+  stand.add(box(Xs-P/2-(xg+2.7),5,5,MAT.dark,(Xs-P/2+xg+2.7)/2,Hax,0));
+  // Rahmen-Arretierung am linken Pfosten (Rastscheibe auf der Hauptachse + Rastbolzen)
+  stand.add(cyl(4,0.5,"x",MAT.alu,-(Xs-P/2-1.2),Hax,0));
+  stand.add(box(2,5.5,P,MAT.alu,-(Xs-P/2-1),Hax-5.5,0));
+  stand.add(cyl(0.45,3,"x",MAT.red,-(Xs-P/2-1.5),Hax-3.2,0)); stand.add(cyl(0.9,0.8,"x",MAT.red,-(Xs-P/2-3.3),Hax-3.2,0));
   const crank=new THREE.Group(); crank.position.set(-(Xs+4.5),Hax,0);
   crank.add(box(1.2,15,2.4,MAT.red,0,-7.5,0)); crank.add(cyl(1.1,8,"x",MAT.red,-4,-14.5,0));
   stand.add(crank);
-
   outer.position.set(0,Hax,0);
+
   const ratio=zP1/zP2;
-  // Stückliste
   const mm=v=>Math.round(v*10);
   const Lshaft=(Xs-Xo+6);
   const belt=Math.ceil((2*xg + Math.PI*(r1+r2))*10/2)*2+40;
+  const sMin=23/q.H;
+  const holeB=(r)=>mm(r);
+  const slotB=[holeB(q.rf*sMin+q.moldT+0.5-0.3), holeB(q.rf*Math.max(1,s)+q.moldT+0.5+0.3)];
+  const slotT=[Math.max(35,holeB((q.rn+q.flare)*sMin+q.moldT+0.5-0.3)), holeB((q.rn+q.flare)*Math.max(1,s)+q.moldT+0.5+0.3)];
   const bom={
-    dims:{W:mm(2*Xs+P+20), D:mm(Lf), H:mm(Hax+RotR), Hax:mm(Hax), ratio},
+    dims:{W:mm(2*Xs+P+20), D:mm(Lf), H:mm(Hax+RotR), Hax:mm(Hax), ratio, fits, maxH:q.maxH},
     text:
-`ROTATIONSGUSSMASCHINE – Stückliste für die aktuelle Form (${q.H} cm)
+`ROTATIONSGUSSMASCHINE – ausgelegt für Formen bis ${q.maxH} cm Vasenhöhe
+(kleinere Formen passen ebenfalls: Bodenplatte und Druckplatte werden auf den Gewindestangen verschoben)
 Außenmaße ca. ${mm(2*Xs+P+20)} × ${mm(Lf)} × ${mm(Hax+RotR)} mm (B×T×H), Achshöhe ${mm(Hax)} mm
 Übersetzung Innen- zu Außenachse = ${ratio.toFixed(2)} : 1 (60 Z. / ${zP2} Z.)
 
 ALU-SYSTEMPROFIL 30×30, NUT 8 (auf Maß bestellt)
   Außenrahmen:  2 × ${mm(2*Xo+P)} mm (längs)   2 × ${mm(2*Uo-P)} mm (quer)
   Ständer:      2 × ${mm(Hax-3-P)} mm (Pfosten)  2 × ${mm(Lf)} mm (Fuß)
-                2 × ${mm(2*Xs-P)} mm (Bodenlängsträger)  4 × ${mm(Math.hypot(0.36*Lf,0.5*Hax-P))} mm (Streben, Enden 35°/55° gesägt oder mit Gelenkwinkeln)
-  Ausleger:     1 × ${mm(Uo-P/2-5)} mm (oder Flachalu 30×5)
-  Winkel 30 Nut 8: 16 Stück, Gelenkwinkel 30: 8 Stück, Nutensteine M6 + Schrauben M6×12: ca. 60
+                2 × ${mm(2*Xs-P)} mm (Bodenlängsträger)  4 × ${mm(Math.hypot(0.36*Lf,0.5*Hax-P))} mm (Streben)
+  Ausleger:     1 × ${mm(Uo-P/2-5)} mm
+  Winkel 30 Nut 8: 16, Gelenkwinkel 30: 8, Nutensteine M6 + Schrauben M6×12: ca. 60
 
-MULTIPLEX BIRKE 18 mm (Käfig)
-  Bodenbrett     ${mm(Dc)} × ${mm(Wc)} mm   – mit 6 Löchern Ø5,5 im Lochkreis der Bodenplatte
-  Seitenwände 2× ${mm(Dc)} × ${mm(hs)} mm
-  Querholm       80 × ${mm(Wc+2*t)} mm  – Mittelloch Ø50 (Stopfen), 2 Löcher Ø5,5 (Deckel 90°/270°)
+SPANNRAHMEN (verstellbar)
+  4 × Gewindestange M10 (Edelstahl), ${mm(Lr)} mm, Lochabstand ${mm(Sq)} × ${mm(Sq)} mm
+  24 × Mutter M10 + 24 × Scheibe M10 (je Platte und Joch oben/unten gekontert)
+  2 × Multiplex 18 mm, ${mm(Pl)} × ${mm(Pl)} mm (Bodenplatte, Druckplatte), je 4 Löcher Ø10,5
+      Bodenplatte: 6 Langlöcher 5,5 mm breit, radial von r = ${slotB[0]} bis ${slotB[1]} mm (Winkel 30°, 90°, 150°, … zur Trennnaht)
+      Druckplatte: Mittelloch Ø50 + 6 Langlöcher radial von r = ${slotT[0]} bis ${slotT[1]} mm
+  2 × Flachalu 40×8, ${mm(Sq+4)} mm (Joch), je 2 Löcher Ø10,5 + Befestigung Wellenflansch,
+      in einem Joch zusätzlich 1 Rastloch Ø10,2 für die Käfig-Arretierung
 
 WELLEN & LAGER (alles 12 mm)
-  Präzisionswelle Ø12 h6: 2 × ${mm(Lshaft)} mm (Hauptachse) · 2 × ${mm(zBelt-Wc/2-t+2)} mm (Innenachse) · 1 × ${mm(pinShaftLen+1)} mm (Gegenrad)
-  2 × Stehlager KP001 (Ständer)  ·  4 × Flanschlager KFL001 (Innenachse 2, Gegenrad 2)
-  4 × Wellenflansch / Wellenhalter SHF12 (Hauptachse am Außenrahmen 2, Innenachse am Käfig 2)
+  Präzisionswelle Ø12 h6: 2 × ${mm(Lshaft)} mm (Hauptachse) · 2 × ${mm(zBelt-zCage+4)} mm (Innenachse) · 1 × ${mm(pinShaftLen+1)} mm (Gegenrad)
+  2 × Stehlager KP001  ·  4 × Flanschlager KFL001  ·  4 × Wellenflansch SHF12
 
 ANTRIEB
-  Kegelradpaar 1:1 (Modul 1,5, ca. 25 Z.), Bohrung 12 – das eine Rad wird fest am rechten Pfosten
-    verschraubt, Bohrung auf 13 mm aufreiben, damit die Hauptachse frei durchläuft
-  GT2-Riemenscheiben, 10 mm breit, Bohrung 12: 1 × 60 Z. (Gegenrad-Welle), innen wahlweise 48 Z. (1,25:1) oder 36 Z. (1,67:1)
-  GT2-Riemen 10 mm, offen, ca. ${belt} mm + 2 Riemenklemmen, 1 Spannrolle (glatt, mit Langloch-Halter)
-  Kurbel für Welle 12 mm (oder optional: 12-V-Schneckengetriebemotor 8–10 U/min + Kupplung 12/Motorwelle)
+  Kegelradpaar 1:1 (Modul 1,5, ca. 25 Z.), Bohrung 12 – festes Rad am rechten Pfosten, Bohrung auf 13 mm aufreiben
+  GT2-Riemenscheiben 10 mm, Bohrung 12: 1 × 60 Z. (fest auf Gegenrad-Welle), 1 × ${zP2} Z. (lose auf der Innenachse = Kupplung)
+  GT2-Riemen 10 mm, offen, ca. ${belt} mm + 2 Riemenklemmen, 1 Spannrolle mit Langloch-Halter
+  Kurbel für Welle 12 mm
+
+ARRETIERUNG ZUM EINFÜLLEN (3 Rastbolzen)
+  3 × Rastbolzen / Arretierbolzen M10 mit Zugknopf und Raststellung (z. B. Typ GN 617), Stift Ø6–8
+  1 × Rastscheibe Alu 5 mm, Ø80, Bohrung 12 + 1 Rastloch (Hauptachse, links)  → Rahmen waagerecht
+  1 × Rastscheibe Alu 5 mm, Ø${mm(2*(r2+1.6))}, Bohrung 12 + 12 Rastlöcher (Innenachse)  → Kupplung zur Riemenscheibe
+  2 × Stellring 12 mm, 1 × Flanschbuchse (Gleitlager) 12 mm für die lose Riemenscheibe
+  1 × Rastbolzen-Halter am Längsprofil (Winkel)  → Käfig senkrecht, Einfüllloch oben
 
 FORM-BEFESTIGUNG
-  6 × M5×45 (Bodenbrett + Bodenplatte + Flansch, ersetzen dort die M5×25)
-  2 × M5×40 (Querholm + Deckel + Flansch)
-  4 × Einschlagmutter M6 + 4 × Sterngriffschraube M6×30 (Querholm an den Seitenwänden)
-  je Schraube 1 Flügelmutter + 2 Scheiben (Edelstahl A2)
+  6 × M5×45 (Bodenplatte der Maschine + Bodenplatte der Form + Flansch)
+  6 × M5×45 (Druckplatte + Deckel + Flansch)
+  Flügelmuttern + Scheiben (Edelstahl A2)
+  Stopfen: gedruckt, oder schneller: Gummistopfen konisch, passend zum Einfüllloch Ø35
 `};
-  return {stand, outer, cage, pinion, pulley2, ratio, Hax, bom, Lf, Xs};
+  return {stand, outer, cage, pinion, pulley2, ratio, Hax, bom, Lf, Xs, fits};
 }
 
 let machine=null, machineGroup=null, mAngle=0, lastT=performance.now();
@@ -842,10 +881,10 @@ function update(){
     machineGroup=new THREE.Group(); machineGroup.add(machine.stand, machine.outer); scene.add(machineGroup);
     const d=machine.bom.dims;
     document.getElementById("bom").value=machine.bom.text;
-    html=`<b>Rotationsgussmaschine</b> für diese Form<br>
+    html=`<b>Rotationsgussmaschine</b>, ausgelegt für Formen bis ${d.maxH} cm ${d.fits?'<span class="ok">✓ aktuelle Form passt</span>':'<span class="warn">aktuelle Form ist zu groß für diese Maschine</span>'}<br>
       Außenmaße ca. ${d.W}×${d.D}×${d.H} mm, Achshöhe ${d.Hax} mm<br>
       Übersetzung innen : außen = <b>${d.ratio.toFixed(2)} : 1</b>, Kurbel ${p.rpm} U/min → Innenachse ${(p.rpm*d.ratio).toFixed(1)} U/min relativ<br>
-      Eine Kurbelbewegung dreht beide Achsen. Die Stückliste steht rechts.`;
+      Eine Kurbelbewegung dreht beide Achsen. „Einfüllstellung“ zeigt die arretierte Position zum Eingießen.`;
   }else{
     moldRes=buildMold(p); moldDirty=false;
     moldGroup=new THREE.Group();
@@ -884,6 +923,7 @@ function setView(v){
   document.getElementById("vMach").classList.toggle("on",v==="machine");
   document.getElementById("explWrap").style.display=v==="mold"?"":"none";
   document.getElementById("animWrap").style.display=v==="machine"?"":"none";
+  document.getElementById("fillPose").style.display=v==="machine"?"":"none";
   document.getElementById("bomBox").style.display=v==="machine"?"":"none";
   if(v==="mold"){ cam.position.set(100,62,125); ctl.target.set(0,24,0); }
   else if(v==="machine"){ const s=p.H/42; cam.position.set(150*s+60,110*s+30,190*s+70); ctl.target.set(0,40*s+10,0); }
@@ -894,6 +934,8 @@ document.getElementById("vVase").onclick=()=>setView("vase");
 document.getElementById("vMold").onclick=()=>setView("mold");
 document.getElementById("vMach").onclick=()=>setView("machine");
 document.getElementById("animWrap").style.display="none";
+document.getElementById("fillPose").style.display="none";
+document.getElementById("fillPose").onclick=()=>{ document.getElementById("anim").checked=false; mAngle=0; };
 document.getElementById("copyBom").onclick=async()=>{ const t=document.getElementById("bom"); try{ await navigator.clipboard.writeText(t.value);}catch(e){ t.select(); document.execCommand("copy"); } };
 document.getElementById("expl").onchange=()=>schedule();
 document.getElementById("explWrap").style.display="none";
