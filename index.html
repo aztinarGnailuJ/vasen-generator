@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vasen-Generator – parametrisch</title>
+<style>
+  :root{
+    --bg:#f6f3ec; --panel:#fffdf8; --ink:#2b2924; --muted:#8a8478; --line:#e4dfd3;
+    --accent:#a2794f; --accent-soft:#efe5d8;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .app{display:grid;grid-template-columns:310px 1fr 300px;height:100vh}
+  aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:14px 16px 40px}
+  aside.right{border-right:none;border-left:1px solid var(--line)}
+  h1{font-size:15px;margin:0 0 2px;font-weight:650;letter-spacing:.2px}
+  .sub{color:var(--muted);font-size:12px;margin-bottom:12px}
+  details{border-top:1px solid var(--line);padding:8px 0}
+  summary{cursor:pointer;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#5d574c;list-style:none}
+  summary::before{content:"▸ ";color:var(--accent)}
+  details[open] summary::before{content:"▾ "}
+  .row{margin:9px 0 4px}
+  .row label{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+  .row label span.v{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:600}
+  .row .hint{color:var(--muted);font-size:11px;margin-top:1px}
+  input[type=range]{width:100%;accent-color:var(--accent);margin:3px 0 0}
+  .btns{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+  button,.filebtn{background:var(--accent-soft);border:1px solid #dccbb5;color:#5a4029;border-radius:7px;
+    padding:7px 10px;font:inherit;font-weight:600;cursor:pointer}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button:hover,.filebtn:hover{filter:brightness(.97)}
+  .filebtn input{display:none}
+  #view{position:relative;min-width:0}
+  #view canvas{display:block}
+  .stats{position:absolute;left:12px;bottom:12px;background:rgba(255,253,248,.88);border:1px solid var(--line);
+    border-radius:9px;padding:8px 11px;font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;pointer-events:none}
+  .stats b{font-weight:600}
+  .tip{position:absolute;right:12px;top:10px;color:var(--muted);font-size:11px;pointer-events:none}
+  .viewtoggle{position:absolute;left:12px;top:10px;display:flex;gap:6px;align-items:center;z-index:2}
+  .viewtoggle button{background:rgba(255,253,248,.9)}
+  .viewtoggle button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .viewtoggle label{font-size:12px;color:#5d574c;background:rgba(255,253,248,.9);padding:6px 9px;border-radius:7px;border:1px solid var(--line)}
+  .warn{color:#b0412e;font-weight:600}
+  .sizebox{border-top:1px solid var(--line);padding-top:8px}
+  .sizelabel{font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#5d574c}
+  .ok{color:#3d7a4a;font-weight:600}
+  .stats{max-width:min(460px,calc(100% - 24px))}
+  #prof{width:100%;background:#fbf9f4;border:1px solid var(--line);border-radius:8px;display:block}
+  textarea{width:100%;height:90px;font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:6px;padding:6px;background:#fbf9f4}
+  .note{color:var(--muted);font-size:11.5px;margin-top:8px}
+  @media (max-width:1050px){
+    .app{grid-template-columns:1fr;height:auto}
+    #view{height:70vh}
+    aside{border:none;border-bottom:1px solid var(--line)}
+  }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div class="app">
+  <aside id="controls">
+    <h1>Vasen-Generator</h1>
+    <div class="sub">Gebogene V-Flanke · scharfe Schulter · geschwungener Rand</div>
+    <div id="groups"></div>
+    <div class="btns">
+      <button class="primary" id="moldzip">Gießform exportieren (ZIP)</button>
+      <button id="stl">Vase als STL</button>
+      <button id="reset">Zurücksetzen</button>
+      <button id="rand">Variante würfeln</button>
+    </div>
+    <div class="note">Die Gießform besteht aus zwei Hälften, die je nach Bauraum waagerecht in Segmente geteilt sind, dazu Bodenplatte, Deckel mit Einfüllloch und Stopfen. Einheiten in der STL: mm. Die Segmente einer Hälfte werden verklebt, die beiden Hälften werden mit M5-Schrauben verbunden.<br><br>„Vase als STL“ ist der Hohlkörper zum direkten Drucken der Vase (nicht im Vasenmodus, weil der Rand nicht eben ist).</div>
+  </aside>
+
+  <main id="view">
+    <div class="tip">Ziehen = drehen · Scrollen = zoomen · Rechtsklick = verschieben</div>
+    <div class="viewtoggle">
+      <button id="vVase" class="on">Vase</button>
+      <button id="vMold">Gießform</button>
+      <label id="explWrap"><input type="checkbox" id="expl" checked> auseinandergezogen</label>
+    </div>
+    <div class="stats" id="stats"></div>
+  </main>
+
+  <aside class="right">
+    <details open>
+      <summary>Silhouette &amp; Foto</summary>
+      <div class="row" style="margin-top:10px"><canvas id="prof" width="560" height="760"></canvas></div>
+      <div class="btns">
+        <label class="filebtn">Referenzfoto laden<input type="file" id="img" accept="image/*"></label>
+        <button id="clearimg">Foto entfernen</button>
+      </div>
+      <div id="refgroup"></div>
+      <div class="note">Lade das Produktfoto und richte es mit Größe und Versatz so aus, dass Fuß und Rand auf den Linien liegen. Dann passt du die Form an, bis die rote Kontur auf der Silhouette sitzt.</div>
+    </details>
+    <details>
+      <summary>Parameter speichern</summary>
+      <div class="row"><textarea id="json" spellcheck="false"></textarea></div>
+      <div class="btns">
+        <button id="copy">Kopieren</button>
+        <button id="apply">Übernehmen</button>
+      </div>
+    </details>
+    <details>
+      <summary>Die Formeln</summary>
+      <div class="note" style="line-height:1.6">
+        t = Höhe als Anteil (0 = Fuß, 1 = Rand)<br>
+        <b>V-Flanke</b> (t ≤ t<sub>max</sub>):<br>
+        r = r<sub>Fuß</sub> + (r<sub>max</sub> − r<sub>Fuß</sub>) · (1 − (1 − t/t<sub>max</sub>)<sup>k</sup>)<br>
+        k = 1 ist eine gerade Flanke, ein größeres k biegt sie stärker.<br><br>
+        <b>Schulter</b> als Superellipse (t<sub>max</sub> … t<sub>Hals</sub>):<br>
+        r = r<sub>Hals</sub> + (r<sub>max</sub> − r<sub>Hals</sub>) · (1 − v<sup>n</sup>)<sup>1/n</sup><br>
+        n = 2 ergibt eine Ellipse, ein größeres n eine schärfere Kante nach innen.<br><br>
+        <b>Hals</b>: r = r<sub>Hals</sub> − Einzug · sin(πu)(1−u) + Ausstellung · u²<br>
+        Danach glättet ein Gauß-Filter den Übergang (Rundung).<br><br>
+        <b>Rand</b>: H(θ) = H + A₁ cos(θ − φ₁) + A₂(θ) · cos(n·θ' − φ₂)<br>n = Anzahl der Zusatzwellen. Unregelmäßigkeit u: θ' = θ + u·0,9/n · sin(θ − ψ) verschiebt die Wellen, A₂(θ) = A₂ (1 + 0,6u · cos(θ − ψ + 0,7)) macht sie ungleich hoch.<br>
+        Die Höhe wird ab „Schwung-Beginn“ weich (u²) auf H(θ) gezogen, so läuft der Schwung in die Schulter aus.<br><br>
+        <b>Lippen-Eindruck</b>: r · (1 − P · w(t) · max(0, cos(θ − φ<sub>P</sub>))²)
+      </div>
+    </details>
+  </aside>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+/* ---------- Parameter-Definition ---------- */
+const P = [
+  // key, label, min, max, step, default, group, hint, unit
+  ["H","Höhe",20,50,0.5,42,"Grundform","","cm"],
+  ["rf","Fuß-Radius",1.5,10,0.1,4.9,"Grundform","","cm"],
+  ["rm","Max. Radius (Bauch)",4,16,0.1,10.4,"Grundform","","cm"],
+  ["tm","Höhe des Bauchs",0.4,0.85,0.005,0.67,"Grundform","Anteil der Gesamthöhe",""],
+  ["k","Biegung der V-Flanke",1,3.2,0.05,1.85,"Grundform","1 = gerade, höher = bauchiger",""],
+
+  ["tn","Halsansatz",0.75,0.97,0.005,0.9,"Schulter","Wo die Schulter in den Hals läuft",""],
+  ["n","Schulter-Schärfe",1.5,7,0.1,2.8,"Schulter","2 = weich, 4+ = scharfe Kante",""],
+  ["fillet","Rundung Schulter→Hals",0,14,0.5,5,"Schulter","Glättung des Übergangs",""],
+
+  ["rn","Hals-Radius",2,10,0.1,5.3,"Hals & Lippe","","cm"],
+  ["waist","Hals-Einzug",0,1.5,0.05,0.25,"Hals & Lippe","","cm"],
+  ["flare","Lippe ausstellen",-0.5,1.5,0.05,0.35,"Hals & Lippe","","cm"],
+  ["pinch","Lippen-Eindruck",0,0.25,0.005,0.07,"Hals & Lippe","Eingedrückte Stelle am Rand",""],
+  ["pp","Richtung Eindruck",0,360,1,20,"Hals & Lippe","","°"],
+
+  ["a1","Rand-Schwung",0,3,0.05,1.0,"Rand-Schwung","Höhenunterschied hoch/tief","cm"],
+  ["p1","Richtung hohe Seite",0,360,1,200,"Rand-Schwung","","°"],
+  ["nw","Zusatzwelle: Anzahl",2,5,1,2,"Rand-Schwung","2 = zweiphasig, 3 = dreiphasig …",""],
+  ["a2","Zusatzwelle: Stärke",0,1.5,0.05,0.35,"Rand-Schwung","0 = aus","cm"],
+  ["p2","Zusatzwelle: Phase",0,360,1,40,"Rand-Schwung","Dreht die Wellen um die Vase","°"],
+  ["irr","Unregelmäßigkeit",0,1,0.02,0,"Rand-Schwung","Ungleiche Abstände und Höhen der Wellen",""],
+  ["irrP","Unregelmäßigkeit: Lage",0,360,1,0,"Rand-Schwung","Wo die Wellen sich drängen bzw. höher sind","°"],
+  ["warp","Schwung-Beginn",0.5,0.98,0.01,0.8,"Rand-Schwung","Ab wo der Rand-Schwung in den Körper läuft",""],
+
+  ["wob","Handgemacht-Unregelmäßigkeit",0,0.05,0.002,0.012,"Organik","",""],
+  ["seed","Zufalls-Variante",0,20,1,3,"Organik","",""],
+
+  ["wall","Wandstärke",0.8,6,0.1,2.4,"Vase drucken","Nur für den direkten Vasen-Druck","mm"],
+  ["bottom","Bodenstärke",1,10,0.5,3,"Vase drucken","","mm"],
+
+  ["moldT","Formwand",0.3,0.9,0.05,0.5,"Gießform","","cm"],
+  ["flW","Flanschbreite",1.4,3,0.1,1.8,"Gießform","","cm"],
+  ["flT","Flanschdicke",0.4,1,0.05,0.6,"Gießform","","cm"],
+  ["boltD","Schraubenloch Ø",3,8,0.1,5.5,"Gießform","5,5 mm = M5","mm"],
+  ["pitch","Schraubenabstand",4,12,0.5,7,"Gießform","","cm"],
+  ["splitA","Lage der Trennnaht",0,179,1,110,"Gießform","Drehwinkel der Teilungsebene","°"],
+  ["ext","Überstand über Rand",0.5,3,0.1,1.2,"Gießform","Platz für den Deckel, wird später abgeschliffen","cm"],
+  ["bead","Randmarkierung",0,0.25,0.01,0.12,"Gießform","Rille im Guss = Schleiflinie für den Rand","cm"],
+  ["castW","Gusswand (Schätzung)",0.4,1.2,0.05,0.7,"Gießform","Nur für die Materialmenge","cm"],
+  ["bedX","Bauraum X",150,400,1,256,"Drucker","","mm"],
+  ["bedY","Bauraum Y",150,400,1,256,"Drucker","","mm"],
+  ["bedZ","Bauraum Z (Höhe)",150,400,1,256,"Drucker","","mm"],
+];
+const MOLD_KEYS = new Set(["moldT","flW","flT","boltD","pitch","splitA","ext","bead","castW","bedX","bedY","bedZ"]);
+const REF = [
+  ["imgScale","Foto-Größe",30,250,1,100,"","","%"],
+  ["imgX","Foto-Versatz X",-60,60,0.5,0,"","","%"],
+  ["imgY","Foto-Versatz Y",-60,60,0.5,0,"","","%"],
+  ["imgOp","Foto-Deckkraft",0,100,1,70,"","","%"],
+  ["viewA","Ansichtswinkel",0,360,1,0,"","Dreht die Silhouette","°"],
+];
+const defaults = Object.fromEntries([...P,...REF].map(d=>[d[0],d[5]]));
+let p = {...defaults};
+try{ const s = JSON.parse(localStorage.getItem("vase-params")||"null"); if(s) p = {...p,...s}; }catch(e){}
+
+/* ---------- UI ---------- */
+const inputs = {};
+function fmt(d,v){ const dec = d[4]<0.01?3:d[4]<0.1?2:d[4]<1?1:0; return (+v).toFixed(dec)+(d[8]?" "+d[8]:""); }
+function makeRow(d, parent){
+  const row = document.createElement("div"); row.className="row";
+  row.innerHTML = `<label><span>${d[1]}</span><span class="v"></span></label>
+    <input type="range" min="${d[2]}" max="${d[3]}" step="${d[4]}">` + (d[7]?`<div class="hint">${d[7]}</div>`:"");
+  const inp = row.querySelector("input"), val = row.querySelector(".v");
+  inp.value = p[d[0]]; val.textContent = fmt(d,p[d[0]]);
+  inp.addEventListener("input",()=>{ p[d[0]]=+inp.value; val.textContent=fmt(d,inp.value); schedule(); });
+  inputs[d[0]] = {inp,val,d};
+  parent.appendChild(row);
+}
+const groupsEl = document.getElementById("groups");
+{
+  const box=document.createElement("div"); box.className="sizebox";
+  box.innerHTML=`<div class="sizelabel">Größe</div><div class="btns" style="margin:4px 0 8px">
+    <button data-h="23" title="Form passt am P1S in einem Stück je Hälfte">23 cm</button>
+    <button data-h="25">25 cm</button>
+    <button data-h="42">42 cm</button></div>
+    <div class="hint" style="color:var(--muted);font-size:11px;margin-top:-4px">Skaliert die ganze Form proportional. Mit 23 cm passt jede Formhälfte am P1S in einem Stück.</div>`;
+  groupsEl.appendChild(box);
+  box.querySelectorAll("button").forEach(b=>b.onclick=()=>setSize(+b.dataset.h));
+}
+const LEN_KEYS=["H","rf","rm","rn","waist","flare","a1","a2"];
+function setSize(target){
+  const f=target/p.H;
+  for(const k of LEN_KEYS){ const d=P.find(x=>x[0]===k); p[k]=clamp(+(p[k]*f).toFixed(3), d[2], d[3]); }
+  p.H=target; syncUI(); schedule();
+}
+const groups = {};
+for(const d of P){
+  if(!groups[d[6]]){
+    const det = document.createElement("details"); det.open = ["Grundform","Schulter","Rand-Schwung","Drucker"].includes(d[6]);
+    det.innerHTML = `<summary>${d[6]}</summary>`; groupsEl.appendChild(det); groups[d[6]] = det;
+  }
+  makeRow(d, groups[d[6]]);
+}
+const refEl = document.getElementById("refgroup");
+for(const d of REF) makeRow(d, refEl);
+function syncUI(){ for(const k in inputs){ inputs[k].inp.value=p[k]; inputs[k].val.textContent=fmt(inputs[k].d,p[k]); } }
+
+/* ---------- Geometrie ---------- */
+const M = 260;          // Ringe
+const N = 180;          // Segmente
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const deg=Math.PI/180;
+
+function baseProfile(q){
+  const r = new Float64Array(M);
+  for(let i=0;i<M;i++){
+    const t=i/(M-1); let v;
+    if(t<=q.tm){
+      const u=t/q.tm; v = q.rf + (q.rm-q.rf)*(1-Math.pow(1-u,q.k));
+    }else if(t<=q.tn){
+      const s=(t-q.tm)/(q.tn-q.tm); v = q.rn + (q.rm-q.rn)*Math.pow(Math.max(0,1-Math.pow(s,q.n)),1/q.n);
+    }else{
+      const u=(t-q.tn)/(1-q.tn); v = q.rn - q.waist*Math.sin(Math.PI*u)*(1-u) + q.flare*u*u;
+    }
+    r[i]=v;
+  }
+  // Gauß-Glättung (Rundung), Ränder gespiegelt
+  const sg=q.fillet; if(sg<0.3) return r;
+  const R=Math.ceil(sg*3), ker=[]; let sum=0;
+  for(let k=-R;k<=R;k++){ const w=Math.exp(-k*k/(2*sg*sg)); ker.push(w); sum+=w; }
+  const out=new Float64Array(M);
+  for(let i=0;i<M;i++){ let a=0;
+    for(let k=-R;k<=R;k++){ let j=i+k; if(j<0) j=-j; if(j>=M) j=2*(M-1)-j; a+=r[clamp(j,0,M-1)]*ker[k+R]; }
+    out[i]=a/sum; }
+  out[0]=r[0]; out[M-1]=r[M-1]*0.5+out[M-1]*0.5;
+  return out;
+}
+
+// Pseudo-Zufall für "handgemacht"
+function rng(seed){ let s=seed*9301+49297; return ()=>{ s=(s*9301+49297)%233280; return s/233280; }; }
+
+const rimHeight=(q,th)=>{
+  // Hauptschwung + Zusatzwelle mit nw Wellen; "irr" verzerrt Abstände (Winkel) und Höhen der Wellen
+  const ip=q.irrP*deg, nw=Math.round(q.nw);
+  const thw = th + q.irr*(0.9/nw)*Math.sin(th-ip);
+  const amp = q.a2*(1 + q.irr*0.6*Math.cos(th-ip+0.7));
+  return q.H + q.a1*Math.cos(th-q.p1*deg) + amp*Math.cos(nw*thw-q.p2*deg);
+};
+function slice(q, prof, th){
+  // liefert Außenkontur (R[],Z[]) für Winkel th
+  const R=new Float64Array(M), Z=new Float64Array(M);
+  const Ht = rimHeight(q,th);
+  const g=rng(q.seed); const ph=[g()*6.28,g()*6.28,g()*6.28];
+  for(let i=0;i<M;i++){
+    const t=i/(M-1);
+    const u=clamp((t-q.warp)/(1-q.warp),0,1);
+    Z[i] = t*q.H + u*u*(Ht-q.H);
+    let r = prof[i];
+    const w = Math.pow(clamp((t-0.82)/0.18,0,1),2);
+    r *= 1 - q.pinch*w*Math.pow(Math.max(0,Math.cos(th-q.pp*deg)),2);
+    r *= 1 + q.wob*( Math.sin(2*th+ph[0])*Math.cos(3*t+ph[1]) + 0.6*Math.sin(3*th+5*t+ph[2]) );
+    R[i]=r;
+  }
+  return {R,Z};
+}
+
+function buildGeometry(q){
+  const prof = baseProfile(q);
+  const wall=q.wall/10, bot=q.bottom/10;
+  const pos = new Float32Array((2*M*N+2)*3);
+  let maxR=0, minTop=1e9, maxTop=-1e9;
+  for(let j=0;j<N;j++){
+    const th=j/N*2*Math.PI, c=Math.cos(th), s=Math.sin(th);
+    const {R,Z}=slice(q,prof,th);
+    for(let i=0;i<M;i++){
+      // Außen
+      let o=(i*N+j)*3; pos[o]=R[i]*c; pos[o+1]=Z[i]; pos[o+2]=R[i]*s;
+      maxR=Math.max(maxR,R[i]);
+      // Innen: Versatz entlang der Profil-Normalen
+      const a=Math.max(0,i-1), b=Math.min(M-1,i+1);
+      let dr=R[b]-R[a], dz=Z[b]-Z[a]; const L=Math.hypot(dr,dz)||1;
+      const nr=dz/L, nz=-dr/L;
+      let ri=Math.max(0.2,R[i]-wall*nr), zi=Math.max(bot, Z[i]-wall*nz);
+      if(i===M-1) zi=Z[i];
+      o=((M*N)+i*N+j)*3; pos[o]=ri*c; pos[o+1]=zi; pos[o+2]=ri*s;
+    }
+    minTop=Math.min(minTop,Z[M-1]); maxTop=Math.max(maxTop,Z[M-1]);
+  }
+  const cB=2*M*N, cF=cB+1;
+  pos[cB*3+1]=0; pos[cF*3+1]=bot;
+  const idx=[]; const O=(i,j)=>i*N+(j%N), I=(i,j)=>M*N+i*N+(j%N);
+  for(let i=0;i<M-1;i++) for(let j=0;j<N;j++){
+    const a=O(i,j),b=O(i,j+1),c2=O(i+1,j+1),d=O(i+1,j);
+    idx.push(a,d,c2, a,c2,b);
+    const ai=I(i,j),bi=I(i,j+1),ci=I(i+1,j+1),di=I(i+1,j);
+    idx.push(ai,ci,di, ai,bi,ci);
+  }
+  for(let j=0;j<N;j++){
+    idx.push(cB,O(0,j),O(0,j+1));       // Boden unten
+    idx.push(cF,I(0,j+1),I(0,j));       // Boden innen
+    idx.push(O(M-1,j),I(M-1,j),I(M-1,j+1), O(M-1,j),I(M-1,j+1),O(M-1,j+1)); // Rand
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.BufferAttribute(pos,3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // Volumen (Material) & Fassungsvermögen
+  let vol=0; const P3=pos;
+  for(let k=0;k<idx.length;k+=3){
+    const a=idx[k]*3,b=idx[k+1]*3,c3=idx[k+2]*3;
+    vol += (P3[a]*(P3[b+1]*P3[c3+2]-P3[b+2]*P3[c3+1]) - P3[a+1]*(P3[b]*P3[c3+2]-P3[b+2]*P3[c3]) + P3[a+2]*(P3[b]*P3[c3+1]-P3[b+1]*P3[c3]))/6;
+  }
+  // Fassungsvermögen bis zum tiefsten Randpunkt (Innenprofil bei th=0, Scheibenintegration)
+  let cap=0;
+  { const {R,Z}=slice(q,prof,0);
+    for(let i=1;i<M;i++){ const z0=Math.max(bot,Z[i-1]-0), z1=Math.min(minTop,Z[i]);
+      if(z1>z0){ const r=(R[i]+R[i-1])/2-wall; cap+=Math.PI*r*r*(z1-z0); } } }
+  return {geo, prof, stats:{maxR,minTop,maxTop,vol:Math.abs(vol),cap,sign:Math.sign(vol)}};
+}
+
+/* ---------- Three.js Szene ---------- */
+const view=document.getElementById("view");
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+view.prepend(renderer.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0xf3efe6);
+const cam=new THREE.PerspectiveCamera(32,1,1,2000);
+cam.position.set(70,48,90);
+const ctl=new OrbitControls(cam,renderer.domElement); ctl.enableDamping=true; ctl.target.set(0,20,0);
+scene.add(new THREE.HemisphereLight(0xffffff,0xd8cfbf,1.1));
+const sun=new THREE.DirectionalLight(0xffffff,1.6); sun.position.set(-40,80,50); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-70,right:70,top:70,bottom:-40,near:1,far:250});
+scene.add(sun);
+const fill=new THREE.DirectionalLight(0xfff4e6,0.5); fill.position.set(60,30,-40); scene.add(fill);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(120,64),new THREE.ShadowMaterial({opacity:0.12}));
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+const mat=new THREE.MeshStandardMaterial({color:0xe9e4d6,roughness:0.82,metalness:0,side:THREE.DoubleSide});
+let mesh=null, current=null;
+
+function resize(){ const w=view.clientWidth,h=view.clientHeight; renderer.setSize(w,h); cam.aspect=w/h; cam.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view); resize();
+(function loop(){ ctl.update(); renderer.render(scene,cam); requestAnimationFrame(loop); })();
+
+/* ---------- Silhouette ---------- */
+const pc=document.getElementById("prof"), px=pc.getContext("2d");
+let refImg=null;
+function drawProfile(){
+  const W=pc.width,Hc=pc.height; px.clearRect(0,0,W,Hc);
+  const marginB=50, top=40, sc=(Hc-marginB-top)/ (p.H+3);
+  const cx=W/2, base=Hc-marginB;
+  if(refImg){
+    const h=(p.H*sc)*(p.imgScale/100)*1.0, w=h*refImg.width/refImg.height;
+    px.globalAlpha=p.imgOp/100;
+    px.drawImage(refImg, cx-w/2 + p.imgX/100*W, base-h + p.imgY/100*Hc, w, h);
+    px.globalAlpha=1;
+  }
+  // Hilfslinien
+  px.strokeStyle="#d9d2c4"; px.lineWidth=1; px.setLineDash([4,4]);
+  px.beginPath(); px.moveTo(20,base); px.lineTo(W-20,base); px.moveTo(20,base-p.H*sc); px.lineTo(W-20,base-p.H*sc);
+  px.moveTo(cx,top-20); px.lineTo(cx,base+20); px.stroke(); px.setLineDash([]);
+  const th=p.viewA*deg;
+  const right=slice(p,current.prof,th), left=slice(p,current.prof,th+Math.PI);
+  px.strokeStyle="#c0392b"; px.lineWidth=2.2; px.beginPath();
+  for(let i=0;i<M;i++){ const x=cx+right.R[i]*sc, y=base-right.Z[i]*sc; i?px.lineTo(x,y):px.moveTo(x,y); }
+  px.lineTo(cx-left.R[M-1]*sc, base-left.Z[M-1]*sc);
+  for(let i=M-1;i>=0;i--){ px.lineTo(cx-left.R[i]*sc, base-left.Z[i]*sc); }
+  px.closePath(); px.stroke();
+  px.fillStyle="#8a8478"; px.font="20px system-ui"; px.fillText(`${p.H} cm`, 24, base-p.H*sc-8);
+}
+
+/* ---------- Gießform ---------- */
+function interp(zs, rs, z){
+  const n=zs.length;
+  if(z<=zs[0]) return rs[0];
+  if(z>=zs[n-1]) return rs[n-1];
+  let lo=0, hi=n-1;
+  while(hi-lo>1){ const m=(lo+hi)>>1; if(zs[m]<=z) lo=m; else hi=m; }
+  const f=(z-zs[lo])/((zs[hi]-zs[lo])||1);
+  return rs[lo]+(rs[hi]-rs[lo])*f;
+}
+
+function moldContours(q, prof, th, Htop){
+  const {R,Z}=slice(q,prof,th);
+  const T=q.moldT;
+  const bz=Array.from(Z), br=Array.from(R);
+  const Ht=Z[M-1], Rt=R[M-1];
+  // senkrechte Verlängerung über den Rand bis zum Deckel
+  const steps=Math.max(2,Math.ceil((Htop-Ht)/0.15));
+  for(let k=1;k<=steps;k++){ bz.push(Ht+(Htop-Ht)*k/steps); br.push(Rt); }
+  // Außenseite: Versatz entlang der Profilnormalen, dann geglättet
+  const n=bz.length; let oz=new Float64Array(n), orr=new Float64Array(n);
+  for(let k=0;k<n;k++){
+    const a=Math.max(0,k-1), b=Math.min(n-1,k+1);
+    const dr=br[b]-br[a], dz=bz[b]-bz[a], L=Math.hypot(dr,dz)||1;
+    orr[k]=br[k]+T*dz/L; oz[k]=bz[k]-T*dr/L;
+  }
+  for(let it=0;it<6;it++){
+    const r2=orr.slice(), z2=oz.slice();
+    for(let k=1;k<n-1;k++){ r2[k]=(orr[k-1]+2*orr[k]+orr[k+1])/4; z2[k]=(oz[k-1]+2*oz[k]+oz[k+1])/4; }
+    orr=r2; oz=z2;
+  }
+  for(let k=1;k<n;k++) if(oz[k]<=oz[k-1]) oz[k]=oz[k-1]+1e-4;
+  oz[n-1]=Math.max(oz[n-1],Htop+0.01);
+  // Innenseite (Hohlraum) mit Randmarkierung
+  const cz=Array.from(Z), cr=Array.from(R);
+  if(q.bead>0){ cz.push(Ht+0.08, Ht+0.16); cr.push(Rt-q.bead, Rt); }
+  cz.push(Htop); cr.push(Rt);
+  return {cz,cr,oz,or:orr};
+}
+
+function geoFromArrays(pos, idx){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute("position",new THREE.BufferAttribute(new Float32Array(pos),3));
+  if(idx) g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildMold(q){
+  const prof=baseProfile(q);
+  const T=q.moldT, F=q.flW, Tf=q.flT, rBolt=q.boltD/20;
+  let maxTop=-1e9; for(let k=0;k<360;k++) maxTop=Math.max(maxTop,rimHeight(q,k*deg));
+  const Htop=maxTop+q.ext;
+  const KH=91, NT=2*(KH-1);              // Winkel-Stützstellen pro Hälfte / gesamt
+  const th0=q.splitA*deg;
+  const C=[]; for(let j=0;j<NT;j++) C.push(moldContours(q,prof,th0+j/NT*2*Math.PI,Htop));
+  // Segmente nach Bauraum-Höhe
+  const nSeg=Math.max(1,Math.ceil(Htop*10/(q.bedZ-3)));
+  const cuts=[]; for(let s=0;s<=nSeg;s++) cuts.push(Htop*s/nSeg);
+  // gemeinsames z-Raster (planare Schnitte)
+  let zs=[];
+  for(let i=0;i<M;i++){ const z=i/(M-1)*q.H; if(z<q.warp*q.H-1e-6) zs.push(z); }
+  for(let z=q.warp*q.H; z<Htop; z+=0.05) zs.push(z);
+  zs.push(Htop, ...cuts);
+  zs.sort((a,b)=>a-b); zs=zs.filter((z,i)=>i===0||z-zs[i-1]>1e-5);
+
+  const parts=[];
+  let vBolts=0;
+  // umlaufende Flansche unten (Boden) und oben (Deckel)
+  const ringInfo=(za,zb)=>{ let ro=0, rcMax=new Float64Array(NT);
+    C.forEach((ci,j)=>{ for(let k=0;k<=8;k++){ const z=za+(zb-za)*k/8; ro=Math.max(ro,interp(ci.oz,ci.or,z)); rcMax[j]=Math.max(rcMax[j],interp(ci.cz,ci.cr,z)); } });
+    return {ro, Rf:ro+F, rcMax}; };
+  const ringB=ringInfo(0,Tf), ringT=ringInfo(Htop-Tf,Htop);
+  const NRB=3; // Schrauben pro Hälfte an Boden und Deckel
+  const ringHoles=(ring)=>{ const out=[]; const rr=Math.min(ring.ro+0.5, ring.Rf-rBolt-0.12);
+    for(let h=0;h<2;h++) for(let k=0;k<NRB;k++){ const a=th0+h*Math.PI+Math.PI*(k+0.5)/NRB; out.push({x:rr*Math.cos(a), y:rr*Math.sin(a), h}); } return out; };
+  const holesB=ringHoles(ringB), holesT=ringHoles(ringT);
+  const flatBasis=new THREE.Matrix4().makeBasis(new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,1,0));
+  function halfRing(h, ring, holes, y){
+    const pts=[];
+    for(let j=0;j<KH;j++){ const th=th0+h*Math.PI+j/(KH-1)*Math.PI; const r=ring.rcMax[(h*(KH-1)+j)%NT]+0.02; pts.push(new THREE.Vector2(r*Math.cos(th), r*Math.sin(th))); }
+    for(let j=KH-1;j>=0;j--){ const th=th0+h*Math.PI+j/(KH-1)*Math.PI; pts.push(new THREE.Vector2(ring.Rf*Math.cos(th), ring.Rf*Math.sin(th))); }
+    const shape=new THREE.Shape(pts), cw=THREE.ShapeUtils.isClockWise(pts);
+    for(const ho of holes) if(ho.h===h){ const hp=new THREE.Path(); hp.absarc(ho.x,ho.y,rBolt,0,Math.PI*2,!cw); shape.holes.push(hp); }
+    const g=new THREE.ExtrudeGeometry(shape,{depth:Tf,bevelEnabled:false,curveSegments:24});
+    g.applyMatrix4(flatBasis); g.translate(0,y,0); g.computeVertexNormals(); return g;
+  }
+  function disc(R, holes, d, y){
+    const sh=new THREE.Shape(); sh.absarc(0,0,R,0,Math.PI*2,false);
+    for(const ho of holes){ const hp=new THREE.Path(); hp.absarc(ho.x,ho.y,ho.r,0,Math.PI*2,true); sh.holes.push(hp); }
+    const g=new THREE.ExtrudeGeometry(sh,{depth:d,bevelEnabled:false,curveSegments:96});
+    g.applyMatrix4(flatBasis); g.translate(0,y,0); g.computeVertexNormals(); return g;
+  }
+  for(let h=0;h<2;h++){
+    const thStart=th0+h*Math.PI;
+    for(let s=0;s<nSeg;s++){
+      const z0=cuts[s], z1=cuts[s+1];
+      const zl=zs.filter(z=>z>=z0-1e-6&&z<=z1+1e-6);
+      const L=zl.length, pos=[], idx=[];
+      const cav=(l,j)=>(l*KH+j), out=(l,j)=>(L*KH+l*KH+j);
+      const P2=[];
+      for(let pass=0;pass<2;pass++) for(let l=0;l<L;l++) for(let j=0;j<KH;j++){
+        const ci=C[(h*(KH-1)+j)%NT], th=thStart+j/(KH-1)*Math.PI, z=zl[l];
+        const rc=interp(ci.cz,ci.cr,z);
+        let r = pass===0 ? rc : Math.max(interp(ci.oz,ci.or,z), rc+0.6*T);
+        pos.push(r*Math.cos(th), z, r*Math.sin(th));
+      }
+      for(let l=0;l<L-1;l++) for(let j=0;j<KH-1;j++){
+        let a=out(l,j),b=out(l,j+1),c=out(l+1,j+1),d=out(l+1,j);
+        idx.push(a,d,c, a,c,b);
+        a=cav(l,j);b=cav(l,j+1);c=cav(l+1,j+1);d=cav(l+1,j);
+        idx.push(a,c,d, a,b,c);
+      }
+      for(let j=0;j<KH-1;j++){
+        const ci=cav(0,j),cj=cav(0,j+1),oi=out(0,j),oj=out(0,j+1);
+        idx.push(ci,oi,oj, ci,oj,cj);
+        const Ci=cav(L-1,j),Cj=cav(L-1,j+1),Oi=out(L-1,j),Oj=out(L-1,j+1);
+        idx.push(Ci,Oj,Oi, Ci,Cj,Oj);
+      }
+      for(let l=0;l<L-1;l++){
+        let c0=cav(l,0),c1=cav(l+1,0),o0=out(l,0),o1=out(l+1,0);
+        idx.push(c0,c1,o1, c0,o1,o0);
+        c0=cav(l,KH-1);c1=cav(l+1,KH-1);o0=out(l,KH-1);o1=out(l+1,KH-1);
+        idx.push(c0,o1,c1, c0,o0,o1);
+      }
+      const geos=[geoFromArrays(pos,idx)];
+      // Flansche an beiden Schnittkanten
+      for(const which of [0,1]){
+        const ci=C[(h*(KH-1)+(which?KH-1:0))%NT];
+        const the=thStart+which*Math.PI, dir=which?-1:1;
+        const pts=[];
+        for(const z of zl) pts.push(new THREE.Vector2(interp(ci.cz,ci.cr,z), z));
+        for(let k=zl.length-1;k>=0;k--){ const z=zl[k]; pts.push(new THREE.Vector2(Math.max(interp(ci.oz,ci.or,z),interp(ci.cz,ci.cr,z)+0.6*T)+F, z)); }
+        const shape=new THREE.Shape(pts); const outlineCW=THREE.ShapeUtils.isClockWise(pts);
+        const segH=z1-z0, margin=1.4;
+        if(segH>2*margin){
+          const nb=Math.max(1,Math.floor((segH-2*margin)/q.pitch)+1);
+          for(let b=0;b<nb;b++){
+            const zc = nb===1 ? (z0+z1)/2 : z0+margin+(segH-2*margin)*b/(nb-1);
+            let roMax=-1e9, edgeMin=1e9;
+            for(let k=-6;k<=6;k++){ const z=zc+k/6*(rBolt+0.45); const ro=interp(ci.oz,ci.or,z); roMax=Math.max(roMax,ro); edgeMin=Math.min(edgeMin,ro+F); }
+            const cx=roMax+0.5;
+            if(cx+rBolt+0.12<=edgeMin){ const hole=new THREE.Path(); hole.absarc(cx,zc,rBolt,0,Math.PI*2,!outlineCW); shape.holes.push(hole); if(h===0) vBolts++; }
+          }
+        }
+        const eg=new THREE.ExtrudeGeometry(shape,{depth:Tf,bevelEnabled:false,curveSegments:24});
+        const u=new THREE.Vector3(Math.cos(the),0,Math.sin(the)), up=new THREE.Vector3(0,1,0), w=new THREE.Vector3(-Math.sin(the)*dir,0,Math.cos(the)*dir);
+        eg.applyMatrix4(new THREE.Matrix4().makeBasis(u,up,w));
+        eg.computeVertexNormals();
+        geos.push(eg);
+      }
+      if(s===0) geos.push(halfRing(h, ringB, holesB, 0));
+      if(s===nSeg-1) geos.push(halfRing(h, ringT, holesT, Htop-Tf));
+      const mid=thStart+Math.PI/2;
+      parts.push({name:`Form_${h?"B":"A"}${s+1}`, geos, color:h?0xc9d2d4:0xdccfbd,
+        explode:new THREE.Vector3(Math.cos(mid)*4, s*2.0, Math.sin(mid)*4)});
+    }
+  }
+  // Bodenplatte mit Zentrierring
+  let ro0=0, rc0=1e9; for(const ci of C){ ro0=Math.max(ro0,interp(ci.oz,ci.or,0)); rc0=Math.min(rc0,ci.cr[0]); }
+  const plate=disc(ringB.Rf, holesB.map(o=>({...o,r:rBolt})), 0.5, -0.5);
+  const boss=new THREE.CylinderGeometry(rc0-0.05,rc0-0.05,0.3,128); boss.translate(0,0.15,0);
+  parts.push({name:"Bodenplatte", geos:[plate,boss], color:0xbdb3a2, explode:new THREE.Vector3(0,-4,0)});
+  // Deckel mit Einfüllloch
+  let roT=0, rcT=1e9; for(const ci of C){ roT=Math.max(roT,interp(ci.oz,ci.or,Htop)); rcT=Math.min(rcT,ci.cr[ci.cr.length-1]); }
+  const rh=Math.min(1.75, rcT-0.6);
+  const ann=(R,r,d,y)=>{ const s=new THREE.Shape(); s.absarc(0,0,R,0,Math.PI*2,false); const hp=new THREE.Path(); hp.absarc(0,0,r,0,Math.PI*2,true); s.holes.push(hp);
+    const g=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:false,curveSegments:96});
+    g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,1,0))); g.translate(0,y,0); g.computeVertexNormals(); return g; };
+  parts.push({name:"Deckel", geos:[disc(ringT.Rf, [{x:0,y:0,r:rh}, ...holesT.map(o=>({...o,r:rBolt}))], 0.5, Htop), ann(rcT-0.05,rh,0.3,Htop-0.3)], color:0xbdb3a2, explode:new THREE.Vector3(0,nSeg*2+3,0)});
+  const plug=new THREE.CylinderGeometry(rh-0.04,rh-0.04,0.8,64); plug.translate(0,Htop+0.1,0);
+  const head=new THREE.CylinderGeometry(rh+0.8,rh+0.8,0.3,64); head.translate(0,Htop+0.65,0);
+  parts.push({name:"Stopfen", geos:[plug,head], color:0xa2794f, explode:new THREE.Vector3(0,nSeg*2+7,0)});
+  return {parts, Htop, nSeg, cuts, bolts:{side:vBolts, bottom:holesB.length, top:holesT.length}};
+}
+
+function signedVolume(g){
+  const pos=g.attributes.position.array, idx=g.index?g.index.array:null;
+  const n=idx?idx.length/3:pos.length/9; let v=0;
+  for(let t=0;t<n;t++){
+    const a=(idx?idx[t*3]:t*3)*3, b=(idx?idx[t*3+1]:t*3+1)*3, c=(idx?idx[t*3+2]:t*3+2)*3;
+    v+=(pos[a]*(pos[b+1]*pos[c+2]-pos[b+2]*pos[c+1]) - pos[a+1]*(pos[b]*pos[c+2]-pos[b+2]*pos[c]) + pos[a+2]*(pos[b]*pos[c+1]-pos[b+1]*pos[c]))/6;
+  }
+  return v;
+}
+
+// Platzbedarf: kleinste Grundfläche über Drehung um die Hochachse
+function footprint(geos){
+  const pts=[]; let ymin=1e9,ymax=-1e9;
+  for(const g of geos){ const a=g.attributes.position.array; for(let k=0;k<a.length;k+=3*7){ pts.push([a[k],a[k+2]]); ymin=Math.min(ymin,a[k+1]); ymax=Math.max(ymax,a[k+1]); } }
+  let best=null;
+  for(let d=0;d<180;d+=3){
+    const c=Math.cos(d*deg), s=Math.sin(d*deg); let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+    for(const [x,z] of pts){ const u=x*c+z*s, v=-x*s+z*c; x0=Math.min(x0,u);x1=Math.max(x1,u);z0=Math.min(z0,v);z1=Math.max(z1,v); }
+    const w=(x1-x0)*10, dd=(z1-z0)*10;
+    if(!best||w*dd<best.w*best.d) best={w,d:dd};
+  }
+  const a=Math.max(best.w,best.d), b=Math.min(best.w,best.d);
+  return {w:a,d:b,h:(ymax-ymin)*10};
+}
+
+/* ---------- STL ---------- */
+function stlBuffer(geos, label){
+  let n=0; const items=[];
+  for(const g0 of geos){ const g=g0.index?g0.toNonIndexed():g0; const flip=signedVolume(g)<0; items.push({a:g.attributes.position.array,flip}); n+=g.attributes.position.count/3; }
+  const buf=new ArrayBuffer(84+50*n), dv=new DataView(buf);
+  const hdr=(label||"Vasen-Generator")+" (mm)"; for(let i=0;i<Math.min(80,hdr.length);i++) dv.setUint8(i,hdr.charCodeAt(i)&127);
+  dv.setUint32(80,n,true);
+  let o=84;
+  for(const {a,flip} of items){
+    for(let t=0;t<a.length;t+=9){
+      // y-up (cm) -> z-up (mm)
+      const V=k=>[a[k]*10, -a[k+2]*10, a[k+1]*10];
+      let A=V(t), B=V(t+3), Cc=V(t+6); if(flip) [B,Cc]=[Cc,B];
+      const ux=B[0]-A[0],uy=B[1]-A[1],uz=B[2]-A[2],vx=Cc[0]-A[0],vy=Cc[1]-A[1],vz=Cc[2]-A[2];
+      const nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx, L=Math.hypot(nx,ny,nz)||1;
+      for(const f of [nx/L,ny/L,nz/L,...A,...B,...Cc]){ dv.setFloat32(o,f,true); o+=4; }
+      dv.setUint16(o,0,true); o+=2;
+    }
+  }
+  return buf;
+}
+function download(blob,name){
+  const url=URL.createObjectURL(blob);
+  const aEl=document.createElement("a"); aEl.href=url; aEl.download=name;
+  document.body.appendChild(aEl); aEl.click(); aEl.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+
+/* ---------- Update ---------- */
+let viewMode="vase", moldRes=null, moldGroup=null, moldDirty=true;
+let pending=false, lastChanged=null;
+function schedule(key){ lastChanged=key; if(!pending){ pending=true; requestAnimationFrame(update);} }
+
+function jesmoniteHTML(){
+  // Außenfläche der Vase (Profil bei θ=0) × Gusswand
+  const {R,Z}=slice(p,current.prof,0); let A=Math.PI*R[0]*R[0];
+  for(let i=1;i<M;i++) A+=Math.PI*(R[i]+R[i-1])*Math.hypot(R[i]-R[i-1],Z[i]-Z[i-1]);
+  const vol=A*p.castW*0.92, g=vol*1.75;
+  return `<b>Jesmonite AC100</b> ≈ ${(g/1000).toFixed(1)} kg (${(g/3.5*2.5/1000).toFixed(2)} kg Base + ${(g/3.5/1000).toFixed(2)} kg Liquid), bei ${(p.castW*10).toFixed(0)} mm Wand`;
+}
+
+function update(){
+  pending=false;
+  if(p.tn<=p.tm+0.02){ p.tn=Math.min(0.97,p.tm+0.02); syncUI(); }
+  const res=buildGeometry(p); current=res;
+  if(mesh){ mesh.geometry.dispose(); scene.remove(mesh); mesh=null; }
+  if(moldGroup){ moldGroup.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); scene.remove(moldGroup); moldGroup=null; }
+  let html="";
+  if(viewMode==="vase"){
+    mesh=new THREE.Mesh(res.geo,mat); mesh.castShadow=true; mesh.receiveShadow=true; scene.add(mesh);
+    const s=res.stats;
+    html=`<b>Ø max</b> ${(s.maxR*2).toFixed(1)} cm &nbsp; <b>Höhe</b> ${s.minTop.toFixed(1)}–${s.maxTop.toFixed(1)} cm<br>
+     <b>Fassungsvermögen</b> ≈ ${(s.cap/1000).toFixed(2)} l<br>${jesmoniteHTML()}`;
+  }else{
+    moldRes=buildMold(p); moldDirty=false;
+    moldGroup=new THREE.Group();
+    const expl=document.getElementById("expl").checked;
+    let fitAll=true, pla=0; const rows=[];
+    const seen=new Set();
+    for(const part of moldRes.parts){
+      const m=new THREE.MeshStandardMaterial({color:part.color,roughness:0.75,side:THREE.DoubleSide});
+      for(const g of part.geos){ const me=new THREE.Mesh(g,m); me.castShadow=true; if(expl) me.position.copy(part.explode); moldGroup.add(me); pla+=Math.abs(signedVolume(g)); }
+      const fp=footprint(part.geos);
+      const fits=(fp.h<=p.bedZ && fp.w<=Math.max(p.bedX,p.bedY) && fp.d<=Math.min(p.bedX,p.bedY));
+      if(!fits) fitAll=false;
+      const key=part.name.replace(/^Form_[AB]/,"Form_");
+      if(part.name.startsWith("Form_B")) continue;
+      rows.push(`${part.name.startsWith("Form_A")?"Segment "+part.name.slice(6)+" (×2)":part.name}: ${fp.w.toFixed(0)}×${fp.d.toFixed(0)}×${fp.h.toFixed(0)} mm ${fits?'<span class="ok">✓</span>':'<span class="warn">passt nicht</span>'}`);
+    }
+    scene.add(moldGroup);
+    html=`<b>Gießform</b>: ${moldRes.parts.length} Teile, ${moldRes.nSeg} Segment(e) pro Hälfte, Formhöhe ${moldRes.Htop.toFixed(1)} cm<br>
+      ${rows.join("<br>")}<br>
+      <b>Schrauben</b>: ${moldRes.bolts.side+moldRes.bolts.bottom+moldRes.bolts.top}× M5×25 (${moldRes.bolts.side} Seite, ${moldRes.bolts.bottom} Boden, ${moldRes.bolts.top} Deckel)<br>
+      <b>Druckmaterial</b> ≈ ${(pla*1.24/1000).toFixed(2)} kg PLA (massiv gerechnet)<br>
+      ${fitAll?'<span class="ok">Alle Teile passen in den Bauraum.</span>':'<span class="warn">Nicht alles passt: Bauraum prüfen oder Formwand/Flansch verkleinern.</span>'}<br>
+      ${jesmoniteHTML()}`;
+  }
+  document.getElementById("stats").innerHTML=html;
+  drawProfile();
+  const save={}; for(const k in p) save[k]=p[k];
+  document.getElementById("json").value=JSON.stringify(save);
+  try{ localStorage.setItem("vase-params",JSON.stringify(save)); }catch(e){}
+}
+
+function setView(v){
+  viewMode=v;
+  document.getElementById("vVase").classList.toggle("on",v==="vase");
+  document.getElementById("vMold").classList.toggle("on",v==="mold");
+  document.getElementById("explWrap").style.display=v==="mold"?"":"none";
+  if(v==="mold"){ cam.position.set(100,62,125); ctl.target.set(0,24,0); } else { cam.position.set(70,48,90); ctl.target.set(0,20,0); }
+  schedule();
+}
+document.getElementById("vVase").onclick=()=>setView("vase");
+document.getElementById("vMold").onclick=()=>setView("mold");
+document.getElementById("expl").onchange=()=>schedule();
+document.getElementById("explWrap").style.display="none";
+
+/* ---------- Export ---------- */
+document.getElementById("stl").onclick=()=>{
+  download(new Blob([stlBuffer([current.geo],"Vase")],{type:"model/stl"}), `vase_${Math.round(p.H)}cm.stl`);
+};
+document.getElementById("moldzip").onclick=async()=>{
+  const btn=document.getElementById("moldzip"); const old=btn.textContent; btn.textContent="Rechne …"; btn.disabled=true;
+  await new Promise(r=>setTimeout(r,30));
+  try{
+    const mr=buildMold(p);
+    const save={}; for(const k in p) save[k]=p[k];
+    const readme=`Gießform für Vase ${p.H} cm – erzeugt mit dem Vasen-Generator
+Teile:
+${mr.parts.map(x=>"- "+x.name+".stl").join("\n")}
+Form_A1…/Form_B1…: die beiden Formhälften, von unten nach oben nummeriert.
+Segmente einer Hälfte werden verklebt. Die Hälften, die Bodenplatte und der Deckel werden mit M5×25 verschraubt
+(${mr.bolts.side} seitlich, ${mr.bolts.bottom} Boden, ${mr.bolts.top} Deckel), dazu je 2 Unterlegscheiben und 1 Flügelmutter, am besten Edelstahl A2.
+Bodenplatte: Der Zentrierring sitzt im Fuß der Form. Deckel: Einfüllloch mit Stopfen.
+Druck: unteres Segment aufrecht (Bodenflansch aufs Bett), oberes Segment kopfüber (Deckelflansch aufs Bett).
+Die Rille im Guss markiert den Rand: bis dorthin absägen bzw. schleifen.
+
+Parameter (zum Wieder-Einlesen unter „Parameter speichern“):
+${JSON.stringify(save)}
+`;
+    if(window.JSZip){
+      const zip=new JSZip();
+      for(const part of mr.parts) zip.file(part.name+".stl", stlBuffer(part.geos,part.name));
+      zip.file("LIESMICH.txt", readme);
+      const blob=await zip.generateAsync({type:"blob"});
+      download(blob, `giessform_vase_${Math.round(p.H)}cm.zip`);
+    }else{
+      for(const part of mr.parts){ download(new Blob([stlBuffer(part.geos,part.name)],{type:"model/stl"}), part.name+".stl"); await new Promise(r=>setTimeout(r,500)); }
+    }
+  }finally{ btn.textContent=old; btn.disabled=false; }
+};
+window.__vase={buildMold:()=>buildMold(p), p:()=>p, signedVolume, stlBuffer};
+
+/* ---------- Buttons ---------- */
+document.getElementById("reset").onclick=()=>{ const keep={}; for(const d of REF) keep[d[0]]=p[d[0]]; p={...defaults,...keep}; syncUI(); schedule(); };
+document.getElementById("rand").onclick=()=>{
+  const jit=(k,amt)=>{ const d=P.find(x=>x[0]===k); p[k]=clamp(+(p[k]+(Math.random()*2-1)*amt).toFixed(3),d[2],d[3]); };
+  jit("rm",0.8); jit("tm",0.04); jit("k",0.25); jit("n",0.6); jit("rn",0.4); jit("a1",0.4); jit("p1",60); jit("a2",0.2); jit("p2",90); jit("irr",0.3); jit("irrP",120); jit("pinch",0.03);
+  p.seed=Math.floor(Math.random()*21); syncUI(); schedule();
+};
+document.getElementById("img").onchange=e=>{
+  const f=e.target.files[0]; if(!f) return; const im=new Image();
+  im.onload=()=>{ refImg=im; drawProfile(); }; im.src=URL.createObjectURL(f);
+};
+document.getElementById("clearimg").onclick=()=>{ refImg=null; drawProfile(); };
+document.getElementById("copy").onclick=async()=>{ const t=document.getElementById("json"); try{ await navigator.clipboard.writeText(t.value);}catch(e){ t.select(); document.execCommand("copy"); } };
+document.getElementById("apply").onclick=()=>{ try{ p={...p,...JSON.parse(document.getElementById("json").value)}; syncUI(); schedule(); }catch(e){} };
+
+update();
+</script>
+</body>
+</html>
