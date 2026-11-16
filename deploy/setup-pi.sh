@@ -18,7 +18,29 @@ systemctl enable --now docker >/dev/null 2>&1 || true
 if [ -n "${SUDO_USER:-}" ] && ! id -nG "$SUDO_USER" | grep -qw docker; then
   usermod -aG docker "$SUDO_USER" && echo "   $SUDO_USER zur Gruppe docker hinzugefügt (wirkt nach neuem Login)"
 fi
-docker compose version >/dev/null 2>&1 || { echo "docker compose fehlt"; exit 1; }
+if ! docker compose version >/dev/null 2>&1; then
+  echo "   docker compose fehlt, wird installiert …"
+  # 1. Versuch: Paket aus den Paketquellen (Docker-Repo bzw. Debian/Ubuntu)
+  apt-get update -qq >/dev/null 2>&1 || true
+  apt-get install -y -qq docker-compose-plugin >/dev/null 2>&1 \
+    || apt-get install -y -qq docker-compose-v2 >/dev/null 2>&1 || true
+  # 2. Versuch: offizielles Binary als CLI-Plugin von GitHub
+  if ! docker compose version >/dev/null 2>&1; then
+    case "$(uname -m)" in
+      aarch64|arm64) ARCH=aarch64 ;;
+      armv7l|armv7)  ARCH=armv7 ;;
+      armv6l)        ARCH=armv6 ;;
+      x86_64)        ARCH=x86_64 ;;
+      *) echo "Unbekannte Architektur $(uname -m)"; exit 1 ;;
+    esac
+    mkdir -p /usr/local/lib/docker/cli-plugins
+    curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-${ARCH}" \
+      -o /usr/local/lib/docker/cli-plugins/docker-compose
+    chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
+  fi
+  docker compose version >/dev/null 2>&1 || { echo "docker compose konnte nicht installiert werden"; exit 1; }
+fi
+echo "   $(docker compose version)"
 
 echo "== 2/4 Portainer"
 if ! docker ps -a --format '{{.Names}}' | grep -qx portainer; then
