@@ -14,11 +14,14 @@ Wenn `sudo` auf dem Pi ein Passwort will, kopierst du das Skript hoch und starte
 | Dienst | Adresse | Zweck |
 |---|---|---|
 | Portainer | `https://<pi-ip>:9443` | Docker-Verwaltung. Beim ersten Aufruf das Admin-Konto anlegen (innerhalb von 5 Minuten nach dem Start, sonst `docker restart portainer`). |
-| Vasen-Generator | `http://<pi-ip>:8080` | Die App (nginx) |
+| Vasen-Generator | `http://vasengenerator.<hostname>.local` | Die App über einen Namen im lokalen Netz |
+| | `http://vasengenerator.local` | Kurzname, falls ein Gerät den langen Namen nicht auflöst |
+| | `http://<pi-ip>:8080` | direkt, ohne Namen |
 
-Der Stack heißt `vasen-generator` und erscheint in Portainer unter *Stacks*. Er besteht aus zwei Containern:
+Der Stack heißt `vasen-generator` und erscheint in Portainer unter *Stacks*. Er besteht aus drei Containern:
 
 - **web:** nginx liefert die Dateien aus.
+- **proxy:** Caddy auf Port 80 leitet die Namen an nginx weiter.
 - **updater:** Holt jede Minute den neuesten Stand von `main` und kopiert ihn für nginx. **Jeder Push auf `main` ist damit nach spätestens ca. einer Minute live.**
 
 ## Deploy-Key
@@ -32,3 +35,9 @@ ssh pi 'docker logs -f vasen-generator-updater-1'   # Update-Log
 ssh pi 'cd /opt/vasen-generator && docker compose restart'
 APP_PORT=8090 …                                      # anderer Port: beim Skriptaufruf voranstellen
 ```
+
+## Namen im lokalen Netz
+
+Der Pi veröffentlicht per mDNS (Avahi/Bonjour) zusätzliche Namen: `vasengenerator.<hostname>.local` und `vasengenerator.local`. Das erledigt der systemd-Dienst `mdns-alias@<name>.service`. Auf Mac und iPhone funktionieren beide Namen. Unter Windows und Android klappt mDNS je nach Gerät unterschiedlich gut, dann hilft der Kurzname oder die IP.
+
+Ist Port 80 auf dem Pi schon belegt, startest du das Skript mit `PROXY_PORT=8088`. Die Adresse lautet dann `http://vasengenerator.<hostname>.local:8088`.
