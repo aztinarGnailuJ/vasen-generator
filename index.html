@@ -153,6 +153,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 /* ---------- Parameter-Definition ---------- */
 const P = [
+  ["obj","Objekt",0,2,1,0,"Objekt","Lampenschirm: wird wie eine umgedrehte Vase gebaut. Der Fuß ist oben der Kragen mit dem Fassungsloch, der geschwungene Rand ist unten der Saum.","",["Vase","Lampenschirm (hängend)","Lampenfuß"]],
+  ["fit","Fassung",0,2,1,0,"Objekt","Loch im Kragen (Schirm) bzw. im Einsatz (Fuß). Maß am gekauften Bauteil prüfen.","",["E27 mit Schraubring (Ø 42 mm)","E14 mit Schraubring (Ø 29 mm)","Gewindenippel M10 (Ø 10,5 mm)"]],
   // key, label, min, max, step, default, group, hint, unit
   ["H","Höhe",20,50,0.5,42,"Grundform","","cm"],
   ["rf","Fuß-Radius",1.5,10,0.1,4.9,"Grundform","","cm"],
@@ -303,7 +305,15 @@ const PRESETS={
   "Flachvase":{rf:3.5,rm:6.05,tm:0.55,k:1.6,tn:0.86,n:3,fillet:6,rn:3,waist:0.2,flare:0.4,a1:0.4,a2:0.1,bA:0,ov:2.8,ova:0,splitA:0,pn:0,eF:1,eB:1,eN:0.35},
   "Ei":{rf:4,rm:10,tm:0.45,k:2.8,tn:0.95,n:2,fillet:6,rn:1.7,waist:0,flare:0.1,a1:0.1,a2:0,bA:0},
 };
+const SHADES={
+  "Glocke":{obj:1,H:22,rf:3.8,rm:9.2,tm:0.82,k:2.6,tn:0.97,n:6,fillet:4,rn:9.4,waist:0,flare:0.6,a1:0.5,a2:0.2,bA:0},
+  "Kegel":{obj:1,H:20,rf:3.6,rm:9.6,tm:0.95,k:1,tn:0.97,n:6,fillet:2,rn:9.8,waist:0,flare:0.2,a1:0.4,a2:0,bA:0},
+  "Kuppel":{obj:1,H:14,rf:3.6,rm:9.6,tm:0.92,k:3.6,tn:0.97,n:6,fillet:3,rn:9.8,waist:0,flare:0,a1:0.3,a2:0.1,bA:0},
+  "Trommel":{obj:1,H:18,rf:9.2,rm:9.4,tm:0.5,k:1,tn:0.97,n:6,fillet:2,rn:9.4,waist:0,flare:0,a1:0.5,a2:0.2,bA:0},
+  "Tulpe":{obj:1,H:24,rf:3.8,rm:7.5,tm:0.45,k:2.2,tn:0.9,n:2.5,fillet:7,rn:7.6,waist:-0.5,flare:1.8,a1:1,a2:0.4,bA:0},
+};
 function applyPreset(name){
+  if(SHADES[name]){ const pr=SHADES[name]; for(const [k,v] of Object.entries(pr)) p[k]=v; p.prMode=0; syncUI(); schedule(); return; }
   const f=p.H/42, pr=PRESETS[name];
   for(const [k,v] of Object.entries(pr)){ const d=P.find(x=>x[0]===k); p[k]=LEN_KEYS.includes(k)?clamp(+(v*f).toFixed(3),d[2],d[3]):v; }
   p.prMode=0; syncUI(); schedule();
@@ -311,7 +321,7 @@ function applyPreset(name){
 const groups = {};
 for(const d of P){
   if(!groups[d[6]]){
-    const det = document.createElement("details"); det.open = ["Grundform","Silhouette","Schulter","Rand-Schwung","Querschnitt","Organik","Textur","Drucker"].includes(d[6]);
+    const det = document.createElement("details"); det.open = ["Objekt","Grundform","Silhouette","Schulter","Rand-Schwung","Querschnitt","Organik","Textur","Drucker"].includes(d[6]);
     det.innerHTML = `<summary>${d[6]}</summary>`; groupsEl.appendChild(det); groups[d[6]] = det;
   }
   makeRow(d, groups[d[6]]);
@@ -319,7 +329,9 @@ for(const d of P){
 {
   const det=groups["Silhouette"]; const box=document.createElement("div");
   box.innerHTML=`<div class="hint" style="color:var(--muted);font-size:11px;margin:8px 0 2px">Startformen (ändern nur die Silhouette)</div>
-    <div class="btns" style="margin:2px 0 6px">${Object.keys(PRESETS).map(n=>`<button data-preset="${n}">${n}</button>`).join("")}</div>`;
+    <div class="btns" style="margin:2px 0 6px">${Object.keys(PRESETS).map(n=>`<button data-preset="${n}">${n}</button>`).join("")}</div>
+    <div class="hint" style="color:var(--muted);font-size:11px;margin:6px 0 2px">Lampenschirme (setzen auch Objekt und Höhe)</div>
+    <div class="btns" style="margin:2px 0 6px">${Object.keys(SHADES).map(n=>`<button data-preset="${n}">${n}</button>`).join("")}</div>`;
   det.insertBefore(box, det.children[1]);
   box.querySelectorAll("button").forEach(b=>b.onclick=()=>applyPreset(b.dataset.preset));
   const box2=document.createElement("div");
@@ -344,6 +356,7 @@ function syncUI(){ for(const k in inputs){ inputs[k].inp.value=inputs[k].d[9]?Ma
 
 /* ---------- Geometrie ---------- */
 let M = 260;            // Ringe (wird für Texturen erhöht)
+const FITD=[4.2,2.9,1.05];  // Lochdurchmesser in cm: E27-Schraubring, E14-Schraubring, Nippel M10
 let texImage=null;
 function resH(q){ let m=260;
   if(q.texT>0&&q.texD>0) m=Math.max(m,Math.round(q.H/q.texS*10));
@@ -564,7 +577,7 @@ function buildGeometry(q){
   M=resH(q); N=angRes(q);
   const prof = baseProfile(q);
   const wall=q.wall/10, bot=q.bottom/10;
-  const pos = new Float32Array((2*M*N+2)*3);
+  const pos = new Float32Array((2*M*N+2+2*N)*3);
   let maxR=0, minTop=1e9, maxTop=-1e9;
   for(let j=0;j<N;j++){
     const th=j/N*2*Math.PI, c=Math.cos(th), s=Math.sin(th);
@@ -585,6 +598,14 @@ function buildGeometry(q){
   }
   const cB=2*M*N, cF=cB+1;
   pos[cB*3+1]=0; pos[cF*3+1]=bot;
+  const shade=Math.round(q.obj)===1;
+  let rh=0;
+  if(shade){ // Loch für die Fassung im Kragen (= Vasenboden)
+    let rMin=1e9; for(let j=0;j<N;j++){ const o=(M*N+j)*3; rMin=Math.min(rMin,Math.hypot(pos[o],pos[o+2])); }
+    rh=Math.min(FITD[Math.round(q.fit)]/2, rMin-0.3);
+    for(let j=0;j<N;j++){ const th=j/N*2*Math.PI;
+      for(const [k,z] of [[0,0],[1,bot]]){ const o=(cF+1+k*N+j)*3; pos[o]=rh*Math.cos(th); pos[o+1]=z; pos[o+2]=rh*Math.sin(th); } }
+  }
   const idx=[]; const O=(i,j)=>i*N+(j%N), I=(i,j)=>M*N+i*N+(j%N);
   for(let i=0;i<M-1;i++) for(let j=0;j<N;j++){
     const a=O(i,j),b=O(i,j+1),c2=O(i+1,j+1),d=O(i+1,j);
@@ -592,9 +613,16 @@ function buildGeometry(q){
     const ai=I(i,j),bi=I(i,j+1),ci=I(i+1,j+1),di=I(i+1,j);
     idx.push(ai,ci,di, ai,bi,ci);
   }
+  const HB=j=>cF+1+(j%N), HT=j=>cF+1+N+(j%N);
   for(let j=0;j<N;j++){
+    if(shade){
+      idx.push(HB(j),O(0,j),O(0,j+1), HB(j),O(0,j+1),HB(j+1));     // Kragen unten
+      idx.push(HT(j),HT(j+1),I(0,j+1), HT(j),I(0,j+1),I(0,j));     // Kragen innen
+      idx.push(HB(j),HT(j+1),HT(j), HB(j),HB(j+1),HT(j+1));        // Lochwand
+    }else{
     idx.push(cB,O(0,j),O(0,j+1));       // Boden unten
     idx.push(cF,I(0,j+1),I(0,j));       // Boden innen
+    }
     idx.push(O(M-1,j),I(M-1,j),I(M-1,j+1), O(M-1,j),I(M-1,j+1),O(M-1,j+1)); // Rand
   }
   const geo=new THREE.BufferGeometry();
@@ -612,7 +640,7 @@ function buildGeometry(q){
   { const {R,Z}=slice(q,prof,0);
     for(let i=1;i<M;i++){ const z0=Math.max(bot,Z[i-1]-0), z1=Math.min(minTop,Z[i]);
       if(z1>z0){ const r=(R[i]+R[i-1])/2-wall; cap+=Math.PI*r*r*(z1-z0); } } }
-  return {geo, prof, stats:{maxR,minTop,maxTop,vol:Math.abs(vol),cap,sign:Math.sign(vol)}};
+  return {geo, prof, rh, stats:{maxR,minTop,maxTop,vol:Math.abs(vol),cap,sign:Math.sign(vol)}};
 }
 
 /* ---------- Three.js Szene ---------- */
@@ -730,6 +758,17 @@ function moldContours(q, prof, th, Htop){
   return {cz,cr,oz,or:orr};
 }
 
+function annulusGeo(R,r,d,y){
+  const sh=new THREE.Shape(); sh.absarc(0,0,R,0,Math.PI*2,false);
+  if(r>0){ const hp=new THREE.Path(); hp.absarc(0,0,r,0,Math.PI*2,true); sh.holes.push(hp); }
+  const g=new THREE.ExtrudeGeometry(sh,{depth:d,bevelEnabled:false,curveSegments:96});
+  g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,1,0))); g.translate(0,y,0); g.computeVertexNormals(); return g;
+}
+// Einsatz für die Lampenfassung: Stopfen für den Hals, mit Loch für den Gewindenippel
+function lampInsert(q, rInner){
+  const rp=Math.max(0.8,rInner-0.03), hole=FITD[Math.round(q.fit)]/2;
+  return [annulusGeo(rp,Math.min(hole,rp-0.3),1.5,0), annulusGeo(rp+0.25,Math.min(hole,rp-0.3),0.3,1.5)];
+}
 function geoFromArrays(pos, idx){
   const g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.BufferAttribute(new Float32Array(pos),3));
@@ -859,7 +898,11 @@ function buildMold(q){
   let ro0=0, rc0=1e9; for(const ci of C){ ro0=Math.max(ro0,interp(ci.oz,ci.or,0)); rc0=Math.min(rc0,ci.cr[0]); }
   const plate=disc(ringB.Rf, holesB.map(o=>({...o,r:rBolt})), 0.5, -0.5);
   const boss=new THREE.CylinderGeometry(rc0-0.05,rc0-0.05,0.3,128); boss.translate(0,0.15,0);
-  parts.push({name:"Bodenplatte", geos:[plate,boss], color:0xbdb3a2, explode:new THREE.Vector3(0,-4,0)});
+  const bpGeos=[plate,boss];
+  if(Math.round(q.obj)===1){ // Lampenschirm: Ringmarke für das Fassungsloch (Rille im Guss = Bohrlinie für die Lochsäge)
+    const rh=Math.min(FITD[Math.round(q.fit)]/2, rc0-0.5);
+    bpGeos.push(annulusGeo(rh+0.07, rh-0.07, 0.15, 0.3)); }
+  parts.push({name:"Bodenplatte", geos:bpGeos, color:0xbdb3a2, explode:new THREE.Vector3(0,-4,0)});
   // Deckel mit Einfüllloch
   let roT=0, rcT=1e9; for(const ci of C){ roT=Math.max(roT,interp(ci.oz,ci.or,Htop)); rcT=Math.min(rcT,ci.cr[ci.cr.length-1]); }
   const rh=Math.min(1.75, rcT-0.6);
@@ -870,6 +913,9 @@ function buildMold(q){
   const plug=new THREE.CylinderGeometry(rh-0.04,rh-0.04,0.8,64); plug.translate(0,Htop+0.1,0);
   const head=new THREE.CylinderGeometry(rh+0.8,rh+0.8,0.3,64); head.translate(0,Htop+0.65,0);
   parts.push({name:"Stopfen", geos:[plug,head], color:0xa2794f, explode:new THREE.Vector3(0,nSeg*2+7,0)});
+  if(Math.round(q.obj)===2){ // Lampenfuß: Einsatz für den Hals des Gusses (Innenmaß = Rand − Gusswand)
+    let rT=1e9; for(const ci of C){ rT=Math.min(rT, interp(ci.cz,ci.cr,Htop-q.ext-1.5)); }
+    parts.push({name:"Fassungseinsatz", geos:lampInsert(q, rT-q.castW), color:0xa2794f, explode:new THREE.Vector3(0,nSeg*2+11,0), noPrintCheck:false}); }
   return {parts, Htop, nSeg, cuts, bolts:{side:vBolts, bottom:holesB.length, top:holesT.length, joint:joints.reduce((a,J)=>a+J.holes.length,0)}};
 }
 
@@ -1146,15 +1192,36 @@ function update(){
   pending=false;
   if(p.tn<=p.tm+0.02){ p.tn=Math.min(0.97,p.tm+0.02); syncUI(); }
   const res=buildGeometry(p); current=res;
-  if(mesh){ mesh.geometry.dispose(); scene.remove(mesh); mesh=null; }
+  if(mesh){ mesh.traverse(o=>{ if(o.geometry&&o.geometry!==res.geo) o.geometry.dispose(); }); scene.remove(mesh); mesh=null; }
   if(moldGroup){ moldGroup.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); scene.remove(moldGroup); moldGroup=null; }
   if(machineGroup){ machineGroup.traverse(o=>{ if(o.geometry) o.geometry.dispose(); }); scene.remove(machineGroup); machineGroup=null; machine=null; }
   let html="";
   if(viewMode==="vase"){
-    mesh=new THREE.Mesh(res.geo,mat); mesh.castShadow=true; mesh.receiveShadow=true; scene.add(mesh);
+    mesh=new THREE.Mesh(res.geo,mat); mesh.castShadow=true; mesh.receiveShadow=true;
+    const ob=Math.round(p.obj);
+    if(ob===1){ // hängend: umdrehen, Kabel und Fassung andeuten
+      const g=new THREE.Group(); mesh.rotation.x=Math.PI; g.add(mesh);
+      const lift=res.stats.maxTop+6; g.position.y=lift;
+      const cable=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.25,40,12),new THREE.MeshStandardMaterial({color:0x222222}));
+      cable.position.y=20+2; g.add(cable);
+      const sock=new THREE.Mesh(new THREE.CylinderGeometry(res.rh*0.95,res.rh*0.95,5,32),new THREE.MeshStandardMaterial({color:0x2b2b2b,roughness:0.5}));
+      sock.position.y=-1.5; g.add(sock);
+      const bulb=new THREE.Mesh(new THREE.SphereGeometry(Math.min(3.2,res.stats.maxR*0.35),24,16),new THREE.MeshStandardMaterial({color:0xfff6dc,emissive:0xffe3a0,emissiveIntensity:0.6}));
+      bulb.position.y=-7; g.add(bulb);
+      scene.add(g); mesh=g;
+    }else scene.add(mesh);
+    if(ob===2){ // Lampenfuß: Einsatz, Fassung und Leuchtmittel andeuten
+      let rT=1e9; for(let k=0;k<36;k++){ const sl=slice(p,res.prof,k/36*2*Math.PI); rT=Math.min(rT,sl.R[M-1]); }
+      const ins=new THREE.Group(); for(const g of lampInsert(p, rT-p.wall/10)) ins.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0xa2794f})));
+      ins.position.y=res.stats.minTop-1.5; mesh.add(ins);
+      const sock=new THREE.Mesh(new THREE.CylinderGeometry(2,2,6,32),new THREE.MeshStandardMaterial({color:0x2b2b2b})); sock.position.y=res.stats.maxTop+3; mesh.add(sock);
+    }
     const s=res.stats;
-    html=`<b>Ø max</b> ${(s.maxR*2).toFixed(1)} cm &nbsp; <b>Höhe</b> ${s.minTop.toFixed(1)}–${s.maxTop.toFixed(1)} cm<br>
-     <b>Fassungsvermögen</b> ≈ ${(s.cap/1000).toFixed(2)} l<br>${jesmoniteHTML()}`;
+    const ob2=Math.round(p.obj), fitN=["E27","E14","M10-Nippel"][Math.round(p.fit)];
+    html=`<b>Ø max</b> ${(s.maxR*2).toFixed(1)} cm &nbsp; <b>Höhe</b> ${s.minTop.toFixed(1)}–${s.maxTop.toFixed(1)} cm<br>`+
+     (ob2===1?`<b>Lampenschirm</b>, Kragen mit Loch Ø ${(res.rh*20).toFixed(0)} mm für ${fitN}. <span class="warn">Nur LED-Leuchtmittel.</span><br>`
+      :ob2===2?`<b>Lampenfuß</b> mit Fassungseinsatz (Loch für ${fitN}), Kabel seitlich am Fuß durchführen<br>`
+      :`<b>Fassungsvermögen</b> ≈ ${(s.cap/1000).toFixed(2)} l<br>`)+jesmoniteHTML();
   }else if(viewMode==="machine"){
     moldRes=buildMold(p);
     machine=buildMachine(p, moldRes);
@@ -1222,7 +1289,10 @@ document.getElementById("explWrap").style.display="none";
 
 /* ---------- Export ---------- */
 document.getElementById("stl").onclick=()=>{
-  download(new Blob([stlBuffer([current.geo],"Vase")],{type:"model/stl"}), `vase_${Math.round(p.H)}cm.stl`);
+  const nm=["vase","lampenschirm","lampenfuss"][Math.round(p.obj)];
+  download(new Blob([stlBuffer([current.geo],nm)],{type:"model/stl"}), `${nm}_${Math.round(p.H)}cm.stl`);
+  if(Math.round(p.obj)===2){ let rT=1e9; for(let k=0;k<36;k++){ const sl=slice(p,current.prof,k/36*2*Math.PI); rT=Math.min(rT,sl.R[M-1]); }
+    setTimeout(()=>download(new Blob([stlBuffer(lampInsert(p, rT-p.wall/10),"Fassungseinsatz")],{type:"model/stl"}),"fassungseinsatz.stl"),600); }
 };
 document.getElementById("moldzip").onclick=async()=>{
   const btn=document.getElementById("moldzip"); const old=btn.textContent; btn.textContent="Rechne …"; btn.disabled=true;
@@ -1240,6 +1310,10 @@ Bodenplatte: Der Zentrierring sitzt im Fuß der Form. Deckel: Einfüllloch mit S
 Druck: unteres Segment aufrecht (Bodenflansch aufs Bett), oberes Segment kopfüber (Deckelflansch aufs Bett).
 Der Kranz am jeweils anderen Ende braucht außen Stützen (Baumstützen reichen).
 Die Rille im Guss markiert den Rand: bis dorthin absägen bzw. schleifen.
+${Math.round(p.obj)===1?`LAMPENSCHIRM: Der Guss steht in der Form auf dem Kopf. Die Ringrille im Boden markiert das Fassungsloch (Ø ${(FITD[Math.round(p.fit)]*10).toFixed(0)} mm):
+mit einer Lochsäge entlang der Rille öffnen. Der Rand oben in der Form wird zum Saum unten am Schirm.
+Nur LED-Leuchtmittel verwenden. Elektrik nur mit geprüften Bauteilen (Fassung mit Schraubring, Zugentlastung).`:""}${Math.round(p.obj)===2?`LAMPENFUSS: Den Fassungseinsatz in den Hals kleben (Maß: Rand innen, abzüglich Gusswand).
+Für das Kabel seitlich am Fuß ein Loch Ø 8 mm bohren und eine Zugentlastung setzen. Für mehr Standfestigkeit vor dem Einsatz Sand oder Stahlkugeln einfüllen.`:""}
 
 Parameter (zum Wieder-Einlesen unter „Parameter speichern“):
 ${JSON.stringify(save)}
@@ -1255,7 +1329,7 @@ ${JSON.stringify(save)}
     }
   }finally{ btn.textContent=old; btn.disabled=false; }
 };
-window.__vase={buildMold:()=>buildMold(p), p:()=>p, signedVolume, stlBuffer};
+window.__vase={buildMold:()=>buildMold(p), p:()=>p, cur:()=>current, signedVolume, stlBuffer};
 
 /* ---------- Buttons ---------- */
 document.getElementById("reset").onclick=()=>{ const keep={}; for(const d of REF) keep[d[0]]=p[d[0]]; p={...defaults,...keep}; syncUI(); schedule(); };

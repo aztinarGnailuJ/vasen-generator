@@ -19,6 +19,16 @@ Ein parametrischer Vasen-Generator im Browser. Die Form wird aus Formeln erzeugt
 - **Silhouette & Foto:** Ein Referenzfoto lässt sich hinter die Kontur legen, um die Form daran auszurichten.
 - **Parameter speichern:** Die Einstellungen kannst du als JSON kopieren und wieder einfügen. Außerdem merkt sich der Browser den letzten Stand.
 
+## Lampenschirme und Lampenfüße
+
+![Lampen](docs-lampen.png)
+
+Oben unter **Objekt** stellst du Vase, Lampenschirm oder Lampenfuß ein.
+
+- **Lampenschirm:** Er wird gebaut wie eine umgedrehte Vase. Der Fuß wird zum Kragen mit dem Fassungsloch (E27 mit Schraubring, E14 oder Nippel M10), der geschwungene Rand zum Saum. Die Startformen Glocke, Kegel, Kuppel, Trommel und Tulpe (ca. Ø 20 cm) passen als Gießform in einen Bauraum von 256 mm. Alle Silhouetten, Querschnitte, Texturen und die Gießform funktionieren genauso wie bei der Vase. Eine Ringrille im Guss markiert das Fassungsloch, das du mit einer Lochsäge öffnest.
+- **Lampenfuß:** Eine Vase mit zusätzlichem **Fassungseinsatz** (druckbarer Stopfen für den Hals mit Loch für den Gewindenippel). Er ist in der Gießform-ZIP enthalten bzw. wird beim STL-Export mit heruntergeladen. Für das Kabel bohrst du seitlich am Fuß ein Loch Ø 8 mm.
+- **Sicherheit:** Nur LED-Leuchtmittel verwenden, nur geprüfte Fassungen, Kabel und Zugentlastungen. Lochmaße am gekauften Bauteil prüfen.
+
 ## Gießform
 
 ![Gießform](docs-giessform.png)
