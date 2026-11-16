@@ -54,6 +54,10 @@ Die Ansicht „Maschine“ im Generator zeigt einen zweiachsigen Rotationsgieße
 - **Hals:** `r = r_Hals − Einzug · sin(πu)(1−u) + Ausstellung · u²`, danach eine Gauß-Glättung des Übergangs
 - **Rand:** `H(θ) = H + A₁ cos(θ − φ₁) + A₂(θ) · cos(n·θ' − φ₂)`, mit `θ' = θ + u·0,9/n · sin(θ − ψ)` und `A₂(θ) = A₂(1 + 0,6u · cos(θ − ψ + 0,7))`
 
+## Deployment
+
+Raspberry Pi mit Portainer und automatischem Update bei jedem Push: [deploy/README.md](deploy/README.md)
+
 ## Extras
 
 - `extras/vase_master.scad`: erster OpenSCAD-Entwurf als Rotationskörper
