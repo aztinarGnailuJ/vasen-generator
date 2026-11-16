@@ -193,8 +193,8 @@ const P = [
   ["pn","Polygon: Ecken",0,10,1,0,"Querschnitt","0 = rund, sonst 3–10 Ecken",""],
   ["pr","Polygon: Eckenrundung",0,1,0.02,0.3,"Querschnitt","0 = scharfe Kanten, 1 = sehr weich",""],
   ["ps","Polygon: Stärke",0,1,0.02,1,"Querschnitt","",""],
-  ["ov","Oval",1,2,0.02,1,"Querschnitt","Breite : Tiefe (1 = rund)",""],
-  ["ova","Oval: Richtung",0,180,1,0,"Querschnitt","","°"],
+  ["ov","Oval",1,4,0.02,1,"Querschnitt","Breite : Tiefe (1 = rund, 3 = flache Vase)",""],
+  ["ova","Oval: Richtung",0,180,1,0,"Querschnitt","Tipp: „Lage der Trennnaht“ (Gießform) auf denselben Wert stellen, dann sind die Formhälften flach","°"],
   ["tw","Twist",-360,360,5,0,"Querschnitt","Drehung des Querschnitts vom Fuß bis zum Rand","°"],
   ["eF","Verlauf: Fuß",0,1,0.05,1,"Querschnitt","Wie stark Rillen, Polygon und Oval am Fuß wirken",""],
   ["eB","Verlauf: Bauch",0,1,0.05,1,"Querschnitt","… am Bauch",""],
@@ -300,6 +300,7 @@ const PRESETS={
   "Zylinder":{rf:8,rm:8.6,tm:0.5,k:1,tn:0.97,n:6,fillet:3,rn:8.4,waist:0,flare:0,a1:0.6,a2:0.2,bA:0},
   "Kalebasse":{rf:5,rm:10.5,tm:0.33,k:2.4,tn:0.62,n:2,fillet:10,rn:3.4,waist:0.1,flare:0.3,a1:0.5,a2:0.15,bA:3.6,bT:0.76,bW:0.085},
   "Sanduhr":{rf:9.5,rm:9.6,tm:0.5,k:1,tn:0.97,n:6,fillet:4,rn:9.4,waist:0,flare:0.2,a1:0.3,a2:0,bA:-4.8,bT:0.5,bW:0.17},
+  "Flachvase":{rf:3.5,rm:6.05,tm:0.55,k:1.6,tn:0.86,n:3,fillet:6,rn:3,waist:0.2,flare:0.4,a1:0.4,a2:0.1,bA:0,ov:2.8,ova:0,splitA:0,pn:0,eF:1,eB:1,eN:0.35},
   "Ei":{rf:4,rm:10,tm:0.45,k:2.8,tn:0.95,n:2,fillet:6,rn:1.7,waist:0,flare:0.1,a1:0.1,a2:0,bA:0},
 };
 function applyPreset(name){
