@@ -132,6 +132,11 @@
         Danach glättet ein Gauß-Filter den Übergang (Rundung).<br><br>
         <b>Rand</b>: H(θ) = H + A₁ cos(θ − φ₁) + A₂(θ) · cos(n·θ' − φ₂)<br>n = Anzahl der Zusatzwellen. Unregelmäßigkeit u: θ' = θ + u·0,9/n · sin(θ − ψ) verschiebt die Wellen, A₂(θ) = A₂ (1 + 0,6u · cos(θ − ψ + 0,7)) macht sie ungleich hoch.<br>
         Die Höhe wird ab „Schwung-Beginn“ weich (u²) auf H(θ) gezogen, so läuft der Schwung in die Schulter aus.<br><br>
+        <b>Querschnitt</b>: θ' = θ − Twist · t<br>
+        Oval: r · 1/√((cos φ/a)² + (sin φ/b)²) mit a·b = 1<br>
+        Polygon: weiches n-Eck, 1 / softmax<sub>κ</sub>(cos(θ' − Kantenwinkel)); die Eckenrundung steuert κ<br>
+        Rillen: r − Tiefe · (1 − w(nθ'))/2, mit w = Welle, Dreieck (Grate) oder abgeflachte Welle (Kanneluren)<br>
+        Alles wird mit dem Verlauf Fuß → Bauch → Hals gewichtet. Facetten: Das Profil wird in gerade Abschnitte zerlegt.<br><br>
         <b>Lippen-Eindruck</b>: r · (1 − P · w(t) · max(0, cos(θ − φ<sub>P</sub>))²)
       </div>
     </details>
@@ -170,6 +175,19 @@ const P = [
   ["irrP","Unregelmäßigkeit: Lage",0,360,1,0,"Rand-Schwung","Wo die Wellen sich drängen bzw. höher sind","°"],
   ["warp","Schwung-Beginn",0.5,0.98,0.01,0.8,"Rand-Schwung","Ab wo der Rand-Schwung in den Körper läuft",""],
 
+  ["fn","Rillen: Anzahl",0,48,1,0,"Querschnitt","0 = aus",""],
+  ["fd","Rillen: Tiefe",0,1.5,0.02,0.4,"Querschnitt","","cm"],
+  ["fs","Rillen: Form",-1,1,0.05,0,"Querschnitt","−1 spitze Grate · 0 Welle · +1 flache Kanneluren",""],
+  ["pn","Polygon: Ecken",0,10,1,0,"Querschnitt","0 = rund, sonst 3–10 Ecken",""],
+  ["pr","Polygon: Eckenrundung",0,1,0.02,0.3,"Querschnitt","0 = scharfe Kanten, 1 = sehr weich",""],
+  ["ps","Polygon: Stärke",0,1,0.02,1,"Querschnitt","",""],
+  ["ov","Oval",1,2,0.02,1,"Querschnitt","Breite : Tiefe (1 = rund)",""],
+  ["ova","Oval: Richtung",0,180,1,0,"Querschnitt","","°"],
+  ["tw","Twist",-360,360,5,0,"Querschnitt","Drehung des Querschnitts vom Fuß bis zum Rand","°"],
+  ["eF","Verlauf: Fuß",0,1,0.05,1,"Querschnitt","Wie stark Rillen, Polygon und Oval am Fuß wirken",""],
+  ["eB","Verlauf: Bauch",0,1,0.05,1,"Querschnitt","… am Bauch",""],
+  ["eN","Verlauf: Hals",0,1,0.05,1,"Querschnitt","… am Hals und an der Lippe",""],
+  ["facH","Facetten in der Höhe",0,40,1,0,"Querschnitt","0 = glatt, sonst Anzahl gerader Abschnitte",""],
   ["wob","Handgemacht-Unregelmäßigkeit",0,0.05,0.002,0.012,"Organik","",""],
   ["seed","Zufalls-Variante",0,20,1,3,"Organik","",""],
 
@@ -228,7 +246,7 @@ const groupsEl = document.getElementById("groups");
   groupsEl.appendChild(box);
   box.querySelectorAll("button").forEach(b=>b.onclick=()=>setSize(+b.dataset.h));
 }
-const LEN_KEYS=["H","rf","rm","rn","waist","flare","a1","a2"];
+const LEN_KEYS=["H","rf","rm","rn","waist","flare","a1","a2","fd"];
 function setSize(target){
   const f=target/p.H;
   for(const k of LEN_KEYS){ const d=P.find(x=>x[0]===k); p[k]=clamp(+(p[k]*f).toFixed(3), d[2], d[3]); }
@@ -237,7 +255,7 @@ function setSize(target){
 const groups = {};
 for(const d of P){
   if(!groups[d[6]]){
-    const det = document.createElement("details"); det.open = ["Grundform","Schulter","Rand-Schwung","Drucker"].includes(d[6]);
+    const det = document.createElement("details"); det.open = ["Grundform","Schulter","Rand-Schwung","Querschnitt","Drucker"].includes(d[6]);
     det.innerHTML = `<summary>${d[6]}</summary>`; groupsEl.appendChild(det); groups[d[6]] = det;
   }
   makeRow(d, groups[d[6]]);
@@ -248,7 +266,12 @@ function syncUI(){ for(const k in inputs){ inputs[k].inp.value=p[k]; inputs[k].v
 
 /* ---------- Geometrie ---------- */
 const M = 260;          // Ringe
-const N = 180;          // Segmente
+let N = 180;            // Segmente (wird je nach Querschnitt erhöht)
+function angRes(q){ let n=180; const fn=Math.round(q.fn), pn=Math.round(q.pn);
+  if(fn>0&&q.fd>0) n=Math.max(n,fn*12);
+  if(pn>=3&&q.ps>0) n=Math.max(n, pn*Math.ceil(n/pn));
+  if(fn>0&&q.fd>0) n=Math.ceil(n/fn)*fn;
+  n=Math.min(n,720); return n+(n%2); }
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const deg=Math.PI/180;
 
@@ -265,6 +288,16 @@ function baseProfile(q){
     }
     r[i]=v;
   }
+  return facetProfile(q, smoothProfile(q, r));
+}
+function facetProfile(q, r){
+  const nf=Math.round(q.facH); if(nf<2) return r;
+  const out=new Float64Array(M);
+  for(let i=0;i<M;i++){ const t=i/(M-1)*nf, k=Math.min(nf-1,Math.floor(t)), f=t-k;
+    const a=r[Math.round(k/nf*(M-1))], b=r[Math.round((k+1)/nf*(M-1))]; out[i]=a+(b-a)*f; }
+  return out;
+}
+function smoothProfile(q, r){
   // Gauß-Glättung (Rundung), Ränder gespiegelt
   const sg=q.fillet; if(sg<0.3) return r;
   const R=Math.ceil(sg*3), ker=[]; let sum=0;
@@ -287,6 +320,42 @@ const rimHeight=(q,th)=>{
   const amp = q.a2*(1 + q.irr*0.6*Math.cos(th-ip+0.7));
   return q.H + q.a1*Math.cos(th-q.p1*deg) + amp*Math.cos(nw*thw-q.p2*deg);
 };
+// ---- Querschnitt: Rillen, Polygon, Oval, Twist ----
+const _pnCache={};
+function polyR(pn, pr, phi){
+  // weiches Polygon: Abstand zur Kante über Softmax der Kantennormalen
+  const kappa=4+(1-pr)*(1-pr)*80; let m=-1e9; const d=[];
+  for(let k=0;k<pn;k++){ const v=Math.cos(phi-(k+0.5)*2*Math.PI/pn); d.push(v); m=Math.max(m,v); }
+  let s=0; for(const v of d) s+=Math.exp(kappa*(v-m));
+  return 1/(m+Math.log(s)/kappa);
+}
+function polyNorm(pn, pr){
+  const key=pn+"_"+pr; if(_pnCache[key]) return _pnCache[key];
+  let a=0; for(let i=0;i<256;i++) a+=polyR(pn,pr,i/256*2*Math.PI);
+  return _pnCache[key]=a/256;
+}
+function xEnv(q,t){
+  const sm=x=>x*x*(3-2*x);
+  if(t<=q.tm) return q.eF+(q.eB-q.eF)*sm(t/q.tm);
+  return q.eB+(q.eN-q.eB)*sm((t-q.tm)/(1-q.tm));
+}
+function xsec(q, th, t, r){
+  const e=xEnv(q,t), tt=th-q.tw*deg*t;
+  let f=1;
+  if(q.ov>1.001){ const a=Math.sqrt(q.ov), b=1/a, ph=tt-q.ova*deg;
+    const re=1/Math.sqrt((Math.cos(ph)/a)**2+(Math.sin(ph)/b)**2); f*=1+e*(re-1); }
+  const pn=Math.round(q.pn);
+  if(pn>=3&&q.ps>0){ const rp=polyR(pn,q.pr,tt)/polyNorm(pn,q.pr); f*=1+e*q.ps*(rp-1); }
+  r*=f;
+  const fn=Math.round(q.fn);
+  if(fn>0&&q.fd>0){
+    const w=Math.cos(fn*tt); let ws=w;
+    if(q.fs<0){ const tri=2/Math.PI*Math.asin(w); ws=w+(tri-w)*(-q.fs); }
+    else if(q.fs>0){ const sq=Math.tanh(4*w)/Math.tanh(4); ws=w+(sq-w)*q.fs; }
+    r-=q.fd*e*(1-ws)/2;
+  }
+  return Math.max(0.3,r);
+}
 function slice(q, prof, th){
   // liefert Außenkontur (R[],Z[]) für Winkel th
   const R=new Float64Array(M), Z=new Float64Array(M);
@@ -296,7 +365,7 @@ function slice(q, prof, th){
     const t=i/(M-1);
     const u=clamp((t-q.warp)/(1-q.warp),0,1);
     Z[i] = t*q.H + u*u*(Ht-q.H);
-    let r = prof[i];
+    let r = xsec(q, th, t, prof[i]);
     const w = Math.pow(clamp((t-0.82)/0.18,0,1),2);
     r *= 1 - q.pinch*w*Math.pow(Math.max(0,Math.cos(th-q.pp*deg)),2);
     r *= 1 + q.wob*( Math.sin(2*th+ph[0])*Math.cos(3*t+ph[1]) + 0.6*Math.sin(3*th+5*t+ph[2]) );
@@ -306,6 +375,7 @@ function slice(q, prof, th){
 }
 
 function buildGeometry(q){
+  N=angRes(q);
   const prof = baseProfile(q);
   const wall=q.wall/10, bot=q.bottom/10;
   const pos = new Float32Array((2*M*N+2)*3);
@@ -464,7 +534,7 @@ function buildMold(q){
   const T=q.moldT, F=q.flW, Tf=q.flT, rBolt=q.boltD/20;
   let maxTop=-1e9; for(let k=0;k<360;k++) maxTop=Math.max(maxTop,rimHeight(q,k*deg));
   const Htop=maxTop+q.ext;
-  const KH=91, NT=2*(KH-1);              // Winkel-Stützstellen pro Hälfte / gesamt
+  const NT=angRes(q), KH=NT/2+1;         // Winkel-Stützstellen gesamt / pro Hälfte
   const th0=q.splitA*deg;
   const C=[]; for(let j=0;j<NT;j++) C.push(moldContours(q,prof,th0+j/NT*2*Math.PI,Htop));
   // Segmente nach Bauraum-Höhe

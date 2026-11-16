@@ -10,6 +10,7 @@ Ein parametrischer Vasen-Generator im Browser. Die Form wird aus Formeln erzeugt
 
 - **Größe:** Knöpfe für 23 / 25 / 42 cm skalieren die ganze Form proportional. Mit 23 cm passt jede Formhälfte auf einem Bambu P1S (256 mm) in einem Stück.
 - **Form:** V-Flanke, Schulter, Hals, Lippe, Rand-Schwung, Zusatzwelle (2-, 3-, 4-, 5-phasig, auch unregelmäßig) und eine leichte handgemachte Unregelmäßigkeit.
+- **Querschnitt:** Rillen (Welle, Grate, Kanneluren), weiches Polygon, Oval, Twist und Facetten in der Höhe, jeweils mit Verlauf über Fuß, Bauch und Hals.
 - **Silhouette & Foto:** Ein Referenzfoto lässt sich hinter die Kontur legen, um die Form daran auszurichten.
 - **Parameter speichern:** Die Einstellungen kannst du als JSON kopieren und wieder einfügen. Außerdem merkt sich der Browser den letzten Stand.
 
