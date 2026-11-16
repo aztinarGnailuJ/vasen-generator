@@ -13,7 +13,7 @@ Wenn `sudo` auf dem Pi ein Passwort will, kopierst du das Skript hoch und starte
 
 | Dienst | Adresse | Zweck |
 |---|---|---|
-| Portainer | `https://<pi-ip>:9443` | Docker-Verwaltung. Beim ersten Aufruf das Admin-Konto anlegen (innerhalb von 5 Minuten nach dem Start, sonst `docker restart portainer`). |
+| Portainer | `http://portainer.<hostname>.local` oder `https://<pi-ip>:9443` | Docker-Verwaltung. Beim ersten Aufruf das Admin-Konto anlegen (innerhalb von 5 Minuten nach dem Start, sonst `docker restart portainer`). |
 | Vasen-Generator | `http://vasengenerator.<hostname>.local` | Die App über einen Namen im lokalen Netz |
 | | `http://vasengenerator.local` | Kurzname, falls ein Gerät den langen Namen nicht auflöst |
 | | `http://<pi-ip>:8080` | direkt, ohne Namen |
@@ -38,6 +38,8 @@ APP_PORT=8090 …                                      # anderer Port: beim Skri
 
 ## Namen im lokalen Netz
 
-Der Pi veröffentlicht per mDNS (Avahi/Bonjour) zusätzliche Namen: `vasengenerator.<hostname>.local` und `vasengenerator.local`. Das erledigt der systemd-Dienst `mdns-alias@<name>.service`. Auf Mac und iPhone funktionieren beide Namen. Unter Windows und Android klappt mDNS je nach Gerät unterschiedlich gut, dann hilft der Kurzname oder die IP.
+Der Pi veröffentlicht per mDNS (Avahi/Bonjour) zusätzliche Namen: `vasengenerator.<hostname>.local`, `vasengenerator.local` und `portainer.<hostname>.local`. Portainer wird dafür ins Netz des Stacks gehängt, und Caddy leitet auf dessen internen HTTP-Port 9000 weiter. Das erledigt der systemd-Dienst `mdns-alias@<name>.service`. Auf Mac und iPhone funktionieren beide Namen. Unter Windows und Android klappt mDNS je nach Gerät unterschiedlich gut, dann hilft der Kurzname oder die IP.
 
 Ist Port 80 auf dem Pi schon belegt, startest du das Skript mit `PROXY_PORT=8088`. Die Adresse lautet dann `http://vasengenerator.<hostname>.local:8088`.
+
+> **Hinweis:** `portainer.<hostname>.local` läuft über unverschlüsseltes HTTP. Im Heimnetz ist das in Ordnung. Wer das Passwort nicht im Klartext durchs WLAN schicken will, nimmt `https://<pi-ip>:9443`.

@@ -10,6 +10,7 @@ PROXY_PORT="${PROXY_PORT:-80}"
 HOST="$(hostname)"
 # Namen im lokalen Netz (mDNS/Bonjour). Beide werden veröffentlicht, falls ein Gerät nur einteilige .local-Namen kann.
 APP_NAMES="vasengenerator.${HOST}.local vasengenerator.local"
+PORTAINER_NAMES="portainer.${HOST}.local"
 REPO="git@github.com:aztinarGnailuJ/vasen-generator.git"
 BRANCH=main
 INTERVAL=60   # Sekunden zwischen zwei Prüfungen auf neue Commits
@@ -72,7 +73,8 @@ if ss -ltnH "sport = :${PROXY_PORT}" 2>/dev/null | grep -q . && ! docker ps --fo
   echo "   WARNUNG: Port ${PROXY_PORT} ist schon belegt. Mit PROXY_PORT=8088 neu starten oder den anderen Dienst stoppen."
 fi
 SITES=""; for n in $APP_NAMES; do SITES="${SITES:+$SITES, }http://$n"; done
-printf '%s {\n\treverse_proxy web:80\n}\n' "$SITES" > "$APP_DIR/Caddyfile"
+PSITES=""; for n in $PORTAINER_NAMES; do PSITES="${PSITES:+$PSITES, }http://$n"; done
+printf '%s {\n\treverse_proxy web:80\n}\n\n%s {\n\treverse_proxy portainer:9000\n}\n' "$SITES" "$PSITES" > "$APP_DIR/Caddyfile"
 cat > "$APP_DIR/docker-compose.yml" <<EOF
 name: vasen-generator
 services:
@@ -124,6 +126,9 @@ volumes:
   repo:
 EOF
 cd "$APP_DIR" && docker compose up -d --remove-orphans
+# Portainer ins Netz des Stacks hängen, damit der Proxy ihn unter seinem Namen erreicht
+docker network connect vasen-generator_default portainer >/dev/null 2>&1 || true
+docker compose restart proxy >/dev/null 2>&1 || true
 
 echo "== 5/5 Namen im lokalen Netz (mDNS)"
 command -v avahi-publish >/dev/null 2>&1 || apt-get install -y -qq avahi-utils avahi-daemon >/dev/null
@@ -150,12 +155,13 @@ RestartSec=10
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
-for n in $APP_NAMES; do systemctl enable --now "mdns-alias@${n}.service" >/dev/null 2>&1 && echo "   $n veröffentlicht"; done
+for n in $APP_NAMES $PORTAINER_NAMES; do systemctl enable --now "mdns-alias@${n}.service" >/dev/null 2>&1 && echo "   $n veröffentlicht"; done
 
 IP=$(hostname -I | awk '{print $1}')
 echo
 echo "================================================================"
-echo " Portainer:        https://${IP}:9443   (innerhalb von 5 Min. Admin anlegen!)"
+echo " Portainer:        http://portainer.${HOST}.local$( [ "$PROXY_PORT" != "80" ] && echo ":$PROXY_PORT" )"
+echo "                   https://${IP}:9443   (innerhalb von 5 Min. Admin anlegen!)"
 PORTSUFFIX=""; [ "$PROXY_PORT" != "80" ] && PORTSUFFIX=":$PROXY_PORT"
 echo " Vasen-Generator:  http://vasengenerator.${HOST}.local${PORTSUFFIX}"
 echo "                   http://vasengenerator.local${PORTSUFFIX}   (falls der lange Name nicht geht)"
