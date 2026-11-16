@@ -43,11 +43,12 @@
   .viewtoggle button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
   .viewtoggle label{font-size:12px;color:#5d574c;background:rgba(255,253,248,.9);padding:6px 9px;border-radius:7px;border:1px solid var(--line)}
   .warn{color:#b0412e;font-weight:600}
+  select.sel{width:100%;margin-top:4px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:#fbf9f4;font:inherit}
   .sizebox{border-top:1px solid var(--line);padding-top:8px}
   .sizelabel{font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:#5d574c}
   .ok{color:#3d7a4a;font-weight:600}
   .stats{max-width:min(460px,calc(100% - 24px))}
-  #prof{width:100%;background:#fbf9f4;border:1px solid var(--line);border-radius:8px;display:block}
+  #prof{touch-action:none;width:100%;background:#fbf9f4;border:1px solid var(--line);border-radius:8px;display:block}
   textarea{width:100%;height:90px;font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:6px;padding:6px;background:#fbf9f4}
   .note{color:var(--muted);font-size:11.5px;margin-top:8px}
   @media (max-width:1050px){
@@ -137,6 +138,9 @@
         Polygon: weiches n-Eck, 1 / softmax<sub>κ</sub>(cos(θ' − Kantenwinkel)); die Eckenrundung steuert κ<br>
         Rillen: r − Tiefe · (1 − w(nθ'))/2, mit w = Welle, Dreieck (Grate) oder abgeflachte Welle (Kanneluren)<br>
         Alles wird mit dem Verlauf Fuß → Bauch → Hals gewichtet. Facetten: Das Profil wird in gerade Abschnitte zerlegt.<br><br>
+        <b>Silhouette</b>: Ausbuchtung r + A·exp(−½((t−t₀)/w)²). Freie Kurve: Hermite-Spline durch die Punkte. Achse: Versatz d(t) = Neigung·t + Bogen·sin(πt) + S·sin(2πt), wirkt als r + d(t)·cos(θ − Richtung).<br>
+        <b>Organik</b>: fraktales Rauschen (mehrere Stufen) auf der Oberfläche, Dellen als Gauß-Mulden, Drehrillen als leicht verrauschte Sinusringe, Absacken als einseitige Ausbauchung unten, Lippe mit Rauschen auf der Randhöhe.<br>
+        <b>Textur</b>: Höhenfeld h(u,v) ∈ [0,1] auf der Abwicklung (u = um den Umfang, ganzzahlig viele Wiederholungen, damit es nahtlos ist; v = Höhe / Größe), r ∓ Tiefe·(1 − h), mit weicher Maske von/bis.<br><br>
         <b>Lippen-Eindruck</b>: r · (1 − P · w(t) · max(0, cos(θ − φ<sub>P</sub>))²)
       </div>
     </details>
@@ -156,6 +160,14 @@ const P = [
   ["tm","Höhe des Bauchs",0.4,0.85,0.005,0.67,"Grundform","Anteil der Gesamthöhe",""],
   ["k","Biegung der V-Flanke",1,3.2,0.05,1.85,"Grundform","1 = gerade, höher = bauchiger",""],
 
+  ["bA","Ausbuchtung",-6,6,0.1,0,"Silhouette","Zweiter Bauch (+) oder Taille (−)","cm"],
+  ["bT","Ausbuchtung: Höhe",0.05,0.95,0.01,0.75,"Silhouette","",""],
+  ["bW","Ausbuchtung: Breite",0.03,0.35,0.01,0.1,"Silhouette","",""],
+  ["axL","Achse: Neigung",-8,8,0.1,0,"Silhouette","Versatz des Randes gegenüber dem Fuß","cm"],
+  ["axB","Achse: Bogen",-6,6,0.1,0,"Silhouette","Die Mitte weicht seitlich aus","cm"],
+  ["axS","Achse: S-Schwung",-4,4,0.1,0,"Silhouette","","cm"],
+  ["axD","Achse: Richtung",0,360,1,0,"Silhouette","","°"],
+  ["prMode","Profil",0,1,1,0,"Silhouette","Freie Kurve: Punkte in der Silhouette rechts ziehen, Doppelklick fügt hinzu, Rechtsklick löscht","",["Formel","Freie Kurve"]],
   ["tn","Halsansatz",0.75,0.97,0.005,0.9,"Schulter","Wo die Schulter in den Hals läuft",""],
   ["n","Schulter-Schärfe",1.5,7,0.1,2.8,"Schulter","2 = weich, 4+ = scharfe Kante",""],
   ["fillet","Rundung Schulter→Hals",0,14,0.5,5,"Schulter","Glättung des Übergangs",""],
@@ -188,6 +200,25 @@ const P = [
   ["eB","Verlauf: Bauch",0,1,0.05,1,"Querschnitt","… am Bauch",""],
   ["eN","Verlauf: Hals",0,1,0.05,1,"Querschnitt","… am Hals und an der Lippe",""],
   ["facH","Facetten in der Höhe",0,40,1,0,"Querschnitt","0 = glatt, sonst Anzahl gerader Abschnitte",""],
+  ["nA","Rauschen: Stärke",0,1,0.02,0,"Organik","Weiche, unregelmäßige Beulen","cm"],
+  ["nS","Rauschen: Größe",1,20,0.5,6,"Organik","","cm"],
+  ["nO","Rauschen: Feinheit",1,4,1,2,"Organik","Mehr Stufen = feineres Detail",""],
+  ["dC","Dellen: Anzahl",0,12,1,0,"Organik","Wie Daumendrücke im weichen Ton",""],
+  ["dS","Dellen: Größe",0.8,6,0.1,2.5,"Organik","","cm"],
+  ["dD","Dellen: Tiefe",0,1.2,0.02,0.35,"Organik","","cm"],
+  ["rA","Drehrillen: Tiefe",0,0.2,0.005,0,"Organik","Feine Ringe wie von der Töpferscheibe","cm"],
+  ["rP","Drehrillen: Abstand",0.3,3,0.05,0.9,"Organik","","cm"],
+  ["sag","Absacken",0,0.15,0.005,0,"Organik","Der untere Bauch sackt zu einer Seite",""],
+  ["sagD","Absacken: Richtung",0,360,1,120,"Organik","","°"],
+  ["lipN","Lippe unregelmäßig",0,1.2,0.02,0,"Organik","Rauschen auf der Randhöhe","cm"],
+  ["oSeed","Organik: Variante",0,99,1,7,"Organik","Andere Zufallsverteilung",""],
+  ["texT","Muster",0,7,1,0,"Textur","","",["keine","Riffel","Raster","Waben","Hammerschlag","Stoff","Tropfen","Eigenes Bild"]],
+  ["texD","Tiefe",0,4,0.1,1,"Textur","","mm"],
+  ["texS","Größe",0.4,6,0.1,1.5,"Textur","Größe eines Musterelements","cm"],
+  ["texR","Ausrichtung",0,1,1,0,"Textur","Für Raster und Stoff","",["gerade","diagonal (45°)"]],
+  ["texInv","Richtung",0,1,1,0,"Textur","","",["vertieft","erhaben"]],
+  ["texF","Von (Höhe)",0,1,0.01,0,"Textur","0 = Fuß",""],
+  ["texTo","Bis (Höhe)",0,1,0.01,1,"Textur","1 = Rand",""],
   ["wob","Handgemacht-Unregelmäßigkeit",0,0.05,0.002,0.012,"Organik","",""],
   ["seed","Zufalls-Variante",0,20,1,3,"Organik","",""],
 
@@ -224,8 +255,16 @@ try{ const s = JSON.parse(localStorage.getItem("vase-params")||"null"); if(s) p 
 
 /* ---------- UI ---------- */
 const inputs = {};
-function fmt(d,v){ const dec = d[4]<0.01?3:d[4]<0.1?2:d[4]<1?1:0; return (+v).toFixed(dec)+(d[8]?" "+d[8]:""); }
+function fmt(d,v){ if(d[9]) return d[9][Math.round(v)]??""; const dec = d[4]<0.01?3:d[4]<0.1?2:d[4]<1?1:0; return (+v).toFixed(dec)+(d[8]?" "+d[8]:""); }
 function makeRow(d, parent){
+  if(d[9]){ // Auswahl statt Schieberegler
+    const row=document.createElement("div"); row.className="row";
+    row.innerHTML=`<label><span>${d[1]}</span><span class="v"></span></label><select class="sel">${d[9].map((o,i)=>`<option value="${i}">${o}</option>`).join("")}</select>`+(d[7]?`<div class="hint">${d[7]}</div>`:"");
+    const inp=row.querySelector("select"), val=row.querySelector(".v");
+    inp.value=Math.round(p[d[0]]); val.textContent="";
+    inp.addEventListener("input",()=>{ p[d[0]]=+inp.value; if(d[0]==="prMode"&&p.prMode===1&&!p.cp) p.cp=formulaToCurve(p); schedule(); });
+    inputs[d[0]]={inp,val:{set textContent(x){}},d}; parent.appendChild(row); return;
+  }
   const row = document.createElement("div"); row.className="row";
   row.innerHTML = `<label><span>${d[1]}</span><span class="v"></span></label>
     <input type="range" min="${d[2]}" max="${d[3]}" step="${d[4]}">` + (d[7]?`<div class="hint">${d[7]}</div>`:"");
@@ -246,36 +285,106 @@ const groupsEl = document.getElementById("groups");
   groupsEl.appendChild(box);
   box.querySelectorAll("button").forEach(b=>b.onclick=()=>setSize(+b.dataset.h));
 }
-const LEN_KEYS=["H","rf","rm","rn","waist","flare","a1","a2","fd"];
+const LEN_KEYS=["H","rf","rm","rn","waist","flare","a1","a2","fd","nA","nS","dS","dD","rA","rP","lipN","texS","bA","axL","axB","axS"];
 function setSize(target){
   const f=target/p.H;
   for(const k of LEN_KEYS){ const d=P.find(x=>x[0]===k); p[k]=clamp(+(p[k]*f).toFixed(3), d[2], d[3]); }
+  if(p.cp) p.cp=p.cp.map(([t,r])=>[t,+(r*f).toFixed(3)]);
   p.H=target; syncUI(); schedule();
+}
+// Startformen (Silhouette) – Werte für 42 cm, werden auf die aktuelle Höhe skaliert
+const PRESETS={
+  "Amphore":{rf:4.9,rm:10.4,tm:0.67,k:1.85,tn:0.9,n:2.8,fillet:5,rn:5.3,waist:0.25,flare:0.35,a1:1,a2:0.35,bA:0},
+  "Karaffe":{rf:5,rm:9,tm:0.3,k:1.4,tn:0.62,n:2.2,fillet:9,rn:2.6,waist:0.3,flare:0.7,a1:0.5,a2:0.1,bA:0},
+  "Urne":{rf:5.5,rm:11.5,tm:0.55,k:2.3,tn:0.86,n:2.6,fillet:6,rn:7.2,waist:0.2,flare:0.5,a1:0.3,a2:0.1,bA:0},
+  "Zylinder":{rf:8,rm:8.6,tm:0.5,k:1,tn:0.97,n:6,fillet:3,rn:8.4,waist:0,flare:0,a1:0.6,a2:0.2,bA:0},
+  "Kalebasse":{rf:5,rm:10.5,tm:0.33,k:2.4,tn:0.62,n:2,fillet:10,rn:3.4,waist:0.1,flare:0.3,a1:0.5,a2:0.15,bA:3.6,bT:0.76,bW:0.085},
+  "Sanduhr":{rf:9.5,rm:9.6,tm:0.5,k:1,tn:0.97,n:6,fillet:4,rn:9.4,waist:0,flare:0.2,a1:0.3,a2:0,bA:-4.8,bT:0.5,bW:0.17},
+  "Ei":{rf:4,rm:10,tm:0.45,k:2.8,tn:0.95,n:2,fillet:6,rn:1.7,waist:0,flare:0.1,a1:0.1,a2:0,bA:0},
+};
+function applyPreset(name){
+  const f=p.H/42, pr=PRESETS[name];
+  for(const [k,v] of Object.entries(pr)){ const d=P.find(x=>x[0]===k); p[k]=LEN_KEYS.includes(k)?clamp(+(v*f).toFixed(3),d[2],d[3]):v; }
+  p.prMode=0; syncUI(); schedule();
 }
 const groups = {};
 for(const d of P){
   if(!groups[d[6]]){
-    const det = document.createElement("details"); det.open = ["Grundform","Schulter","Rand-Schwung","Querschnitt","Drucker"].includes(d[6]);
+    const det = document.createElement("details"); det.open = ["Grundform","Silhouette","Schulter","Rand-Schwung","Querschnitt","Organik","Textur","Drucker"].includes(d[6]);
     det.innerHTML = `<summary>${d[6]}</summary>`; groupsEl.appendChild(det); groups[d[6]] = det;
   }
   makeRow(d, groups[d[6]]);
 }
+{
+  const det=groups["Silhouette"]; const box=document.createElement("div");
+  box.innerHTML=`<div class="hint" style="color:var(--muted);font-size:11px;margin:8px 0 2px">Startformen (ändern nur die Silhouette)</div>
+    <div class="btns" style="margin:2px 0 6px">${Object.keys(PRESETS).map(n=>`<button data-preset="${n}">${n}</button>`).join("")}</div>`;
+  det.insertBefore(box, det.children[1]);
+  box.querySelectorAll("button").forEach(b=>b.onclick=()=>applyPreset(b.dataset.preset));
+  const box2=document.createElement("div");
+  box2.innerHTML=`<div class="btns"><button id="toCurve">Formel → freie Kurve</button><button id="curveReset">Kurve zurücksetzen</button></div>`;
+  det.appendChild(box2);
+  box2.querySelector("#toCurve").onclick=()=>{ p.cp=formulaToCurve({...p,prMode:0}); p.prMode=1; syncUI(); schedule(); };
+  box2.querySelector("#curveReset").onclick=()=>{ p.cp=formulaToCurve({...p,prMode:0}); schedule(); };
+  // eigenes Reliefbild für die Textur
+  const tdet=groups["Textur"]; const b3=document.createElement("div");
+  b3.innerHTML=`<div class="btns"><label class="filebtn">Reliefbild laden<input type="file" id="texImg" accept="image/*"></label></div>
+    <div class="hint" style="color:var(--muted);font-size:11px">Für „Eigenes Bild“: hell = Oberfläche, dunkel = vertieft. Das Bild wird einmal um die Vase gelegt. Es wird nicht mit den Parametern gespeichert.</div>`;
+  tdet.appendChild(b3);
+  b3.querySelector("#texImg").onchange=e=>{ const f=e.target.files[0]; if(!f) return; const im=new Image();
+    im.onload=()=>{ const W=Math.min(1024,im.width), Hh=Math.round(W*im.height/im.width); const cv=document.createElement("canvas"); cv.width=W; cv.height=Hh;
+      const c=cv.getContext("2d"); c.drawImage(im,0,0,W,Hh); const d=c.getImageData(0,0,W,Hh).data; const g=new Float32Array(W*Hh);
+      for(let i=0;i<W*Hh;i++) g[i]=(0.299*d[i*4]+0.587*d[i*4+1]+0.114*d[i*4+2])/255;
+      texImage={w:W,h:Hh,g}; p.texT=7; syncUI(); schedule(); }; im.src=URL.createObjectURL(f); };
+}
 const refEl = document.getElementById("refgroup");
 for(const d of REF) makeRow(d, refEl);
-function syncUI(){ for(const k in inputs){ inputs[k].inp.value=p[k]; inputs[k].val.textContent=fmt(inputs[k].d,p[k]); } }
+function syncUI(){ for(const k in inputs){ inputs[k].inp.value=inputs[k].d[9]?Math.round(p[k]):p[k]; inputs[k].val.textContent=inputs[k].d[9]?"":fmt(inputs[k].d,p[k]); } }
 
 /* ---------- Geometrie ---------- */
-const M = 260;          // Ringe
+let M = 260;            // Ringe (wird für Texturen erhöht)
+let texImage=null;
+function resH(q){ let m=260;
+  if(q.texT>0&&q.texD>0) m=Math.max(m,Math.round(q.H/q.texS*10));
+  if(q.rA>0) m=Math.max(m,Math.round(q.H/q.rP*8));
+  return Math.min(m,900); }
 let N = 180;            // Segmente (wird je nach Querschnitt erhöht)
 function angRes(q){ let n=180; const fn=Math.round(q.fn), pn=Math.round(q.pn);
   if(fn>0&&q.fd>0) n=Math.max(n,fn*12);
   if(pn>=3&&q.ps>0) n=Math.max(n, pn*Math.ceil(n/pn));
   if(fn>0&&q.fd>0) n=Math.ceil(n/fn)*fn;
-  n=Math.min(n,720); return n+(n%2); }
+  if(q.texT>0&&q.texD>0) n=Math.max(n, texAround(q)*10);
+  if(q.nA>0) n=Math.max(n, Math.round(2*Math.PI*q.rm/q.nS*8));
+  if(q.dC>0) n=Math.max(n, Math.round(2*Math.PI*q.rm/q.dS*8));
+  n=Math.min(n,1440);
+  const m=resH(q); if(m*n>700000) n=Math.floor(700000/m);
+  if(q.texT>0&&q.texD>0){ const a=texAround(q); n=Math.max(a*4, Math.floor(n/a)*a); }
+  return n+(n%2); }
+function texAround(q){ return Math.max(3, Math.round(2*Math.PI*q.rm*0.85/q.texS)); }
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const deg=Math.PI/180;
 
+function formulaToCurve(q){
+  const pr=baseProfile({...q,prMode:0,facH:0}); const out=[];
+  for(const t of [0,0.1,0.25,0.4,0.55,0.68,0.78,0.86,0.93,1]) out.push([t,+pr[Math.round(t*(M-1))].toFixed(3)]);
+  return out;
+}
+function curveProfile(q){
+  const cp=[...(q.cp||[])].sort((a,b)=>a[0]-b[0]); const r=new Float64Array(M);
+  if(cp.length<2){ r.fill(5); return r; }
+  for(let i=0;i<M;i++){ const t=i/(M-1);
+    let k=0; while(k<cp.length-2&&cp[k+1][0]<t) k++;
+    const p0=cp[Math.max(0,k-1)], p1=cp[k], p2=cp[k+1], p3=cp[Math.min(cp.length-1,k+2)];
+    const u=clamp((t-p1[0])/((p2[0]-p1[0])||1),0,1);
+    // Catmull-Rom (zentripetal genähert über Steigungen), gegen Überschwingen begrenzt
+    const m1=(p2[1]-p0[1])/((p2[0]-p0[0])||1)*(p2[0]-p1[0]), m2=(p3[1]-p1[1])/((p3[0]-p1[0])||1)*(p2[0]-p1[0]);
+    const h00=2*u**3-3*u**2+1, h10=u**3-2*u**2+u, h01=-2*u**3+3*u**2, h11=u**3-u**2;
+    r[i]=Math.max(0.5, h00*p1[1]+h10*m1+h01*p2[1]+h11*m2);
+  }
+  return r;
+}
 function baseProfile(q){
+  if(q.prMode===1&&q.cp) return facetProfile(q, curveProfile(q));
   const r = new Float64Array(M);
   for(let i=0;i<M;i++){
     const t=i/(M-1); let v;
@@ -286,7 +395,8 @@ function baseProfile(q){
     }else{
       const u=(t-q.tn)/(1-q.tn); v = q.rn - q.waist*Math.sin(Math.PI*u)*(1-u) + q.flare*u*u;
     }
-    r[i]=v;
+    if(q.bA) v += q.bA*Math.exp(-0.5*((t-q.bT)/q.bW)**2);
+    r[i]=Math.max(0.5,v);
   }
   return facetProfile(q, smoothProfile(q, r));
 }
@@ -318,8 +428,80 @@ const rimHeight=(q,th)=>{
   const ip=q.irrP*deg, nw=Math.round(q.nw);
   const thw = th + q.irr*(0.9/nw)*Math.sin(th-ip);
   const amp = q.a2*(1 + q.irr*0.6*Math.cos(th-ip+0.7));
-  return q.H + q.a1*Math.cos(th-q.p1*deg) + amp*Math.cos(nw*thw-q.p2*deg);
+  let h = q.H + q.a1*Math.cos(th-q.p1*deg) + amp*Math.cos(nw*thw-q.p2*deg);
+  if(q.lipN>0) h += q.lipN*fbm(Math.cos(th)*2.2, 3.7, Math.sin(th)*2.2, 3, q.oSeed+31);
+  return h;
 };
+// ---- Rauschen ----
+function hsh(i,j,k,s){ let h=Math.imul(i|0,0x27d4eb2d)^Math.imul(j|0,0x165667b1)^Math.imul(k|0,0x1b873593)^Math.imul((s|0)+1,0x85ebca6b);
+  h^=h>>>15; h=Math.imul(h,0x2c1b3c6d); h^=h>>>12; h=Math.imul(h,0x297a2d39); h^=h>>>15; return (h>>>0)/4294967296; }
+function vnoise(x,y,z,s){
+  const xi=Math.floor(x), yi=Math.floor(y), zi=Math.floor(z), xf=x-xi, yf=y-yi, zf=z-zi;
+  const f=t=>t*t*t*(t*(t*6-15)+10), u=f(xf), v=f(yf), w=f(zf);
+  const L=(a,b,t)=>a+(b-a)*t, g=(a,b,c)=>hsh(xi+a,yi+b,zi+c,s)*2-1;
+  return L(L(L(g(0,0,0),g(1,0,0),u),L(g(0,1,0),g(1,1,0),u),v),L(L(g(0,0,1),g(1,0,1),u),L(g(0,1,1),g(1,1,1),u),v),w);
+}
+function fbm(x,y,z,oct,s){ let a=0,amp=1,fr=1,n=0; for(let o=0;o<oct;o++){ a+=amp*vnoise(x*fr,y*fr,z*fr,s+o*17); n+=amp; amp*=0.5; fr*=2.03; } return a/n; }
+const _dentCache={};
+function dentsFor(q){
+  const key=[q.dC,q.dS,q.dD,q.oSeed].join("_"); if(_dentCache[key]) return _dentCache[key];
+  const g=rng(q.oSeed+101), out=[];
+  for(let k=0;k<Math.round(q.dC);k++) out.push({th:g()*2*Math.PI, t:0.15+g()*0.7, s:q.dS*(0.7+g()*0.6)/2, d:q.dD*(0.6+g()*0.8)});
+  return _dentCache[key]=out;
+}
+function organic(q, th, t, r, r0){
+  const z=t*q.H;
+  if(q.nA>0){ const sc=1/q.nS; r+=q.nA*fbm(r0*Math.cos(th)*sc, z*sc, r0*Math.sin(th)*sc, Math.round(q.nO), q.oSeed); }
+  if(q.dC>0&&q.dD>0) for(const d of dentsFor(q)){
+    let dth=th-d.th; dth=Math.atan2(Math.sin(dth),Math.cos(dth));
+    const arc=dth*r0, dz=(t-d.t)*q.H; r-=d.d*Math.exp(-(arc*arc+dz*dz)/(2*d.s*d.s)); }
+  if(q.rA>0){ const wob=0.6*fbm(Math.cos(th)*1.5, z*0.08, Math.sin(th)*1.5, 2, q.oSeed+5);
+    r-=q.rA*(0.5+0.5*Math.sin(2*Math.PI*z/q.rP+wob*2))*(0.7+0.3*fbm(Math.cos(th)*3,z*0.3,Math.sin(th)*3,1,q.oSeed+9)); }
+  if(q.sag>0){ const f=Math.pow(Math.sin(Math.PI*Math.min(1,t/0.7)),2)*(1-t);
+    r*=1+q.sag*f*(0.55+0.45*Math.cos(th-q.sagD*deg)); }
+  return r;
+}
+// ---- Texturen ----
+const fr=x=>x-Math.floor(x), sstep=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+function texH(q, th, t){
+  const na=texAround(q), u0=th/(2*Math.PI)*na, v0=t*q.H/q.texS, T=Math.round(q.texT);
+  const diag=Math.round(q.texR)===1;
+  const a=diag?(u0+v0)/2:u0, b=diag?(u0-v0)/2:v0;
+  if(T===1) return 0.5+0.5*Math.cos(2*Math.PI*v0);
+  if(T===2){ const dl=0.5-Math.max(Math.abs(fr(a)-0.5),Math.abs(fr(b)-0.5)); return sstep(0,0.14,dl); }
+  if(T===3){ // Waben: Abstand zur Zellkante im Sechseck-Gitter
+    const s3=Math.sqrt(3); const y=v0/(s3/2), jy=Math.floor(y); let d1=9,d2=9;
+    for(let j=jy-1;j<=jy+2;j++){ const off=(j&1)?0.5:0; const ix=Math.floor(u0-off);
+      for(let i=ix-1;i<=ix+2;i++){ const cx=i+off, cy=j*s3/2, d=Math.hypot(u0-cx,v0-cy);
+        if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d; } }
+    return sstep(0,0.09,(d2-d1)/2); }
+  if(T===4){ // Hammerschlag: Voronoi-Mulden
+    const iu=Math.floor(u0), iv=Math.floor(v0); let d1=9;
+    for(let j=iv-1;j<=iv+1;j++) for(let i=iu-1;i<=iu+1;i++){ const wi=((i%na)+na)%na;
+      const cx=i+0.15+0.7*hsh(wi,j,1,q.oSeed), cy=j+0.15+0.7*hsh(wi,j,2,q.oSeed); d1=Math.min(d1,Math.hypot(u0-cx,v0-cy)); }
+    return sstep(0.05,0.62,d1); }
+  if(T===5){ // Stoff / Korbgeflecht
+    const ia=Math.floor(a*2), ib=Math.floor(b*2), even=((ia+ib)&1)===0;
+    return even?0.25+0.75*Math.sin(Math.PI*fr(b*2)):0.25+0.75*Math.sin(Math.PI*fr(a*2)); }
+  if(T===6){ // Tropfen: Rinnsale von oben
+    const span=Math.max(0.05,q.texTo-q.texF), dt=(q.texTo-t)/span, cols=na*2, uu=th/(2*Math.PI)*cols, i=Math.floor(uu), wi=((i%cols)+cols)%cols;
+    const L=0.15+0.8*hsh(wi,3,4,q.oSeed); if(dt<0||dt>L) return 1;
+    const c=0.25+0.5*hsh(wi,5,6,q.oSeed), w=0.12+0.08*hsh(wi,7,8,q.oSeed)*(1-dt/L);
+    const tip=sstep(0,0.06,L-dt); return 1-Math.exp(-(((fr(uu)-c)/w)**2))*(0.4+0.6*tip); }
+  if(T===7&&texImage){
+    const span=Math.max(0.05,q.texTo-q.texF), x=fr(th/(2*Math.PI))*(texImage.w-1), y=clamp(1-(t-q.texF)/span,0,1)*(texImage.h-1);
+    const xi=Math.floor(x), yi=Math.floor(y), xf=x-xi, yf=y-yi, X=i=>((i%texImage.w)+texImage.w)%texImage.w, Y=j=>clamp(j,0,texImage.h-1);
+    const G=(i,j)=>texImage.g[Y(j)*texImage.w+X(i)];
+    return (G(xi,yi)*(1-xf)+G(xi+1,yi)*xf)*(1-yf)+(G(xi,yi+1)*(1-xf)+G(xi+1,yi+1)*xf)*yf; }
+  return 1;
+}
+function texture(q, th, t, r){
+  if(!(q.texT>0&&q.texD>0)) return r;
+  const soft=0.03, m=sstep(q.texF-soft,q.texF+soft,t)*(1-sstep(q.texTo-soft,q.texTo+soft,t)); if(m<=0) return r;
+  const h=texH(q,th,t), a=q.texD/10*m*(1-h);
+  return Math.round(q.texInv)===1 ? r+a : r-a;
+}
+const axisOff=(q,t)=>q.axL*t + q.axB*Math.sin(Math.PI*t) + q.axS*Math.sin(2*Math.PI*t);
 // ---- Querschnitt: Rillen, Polygon, Oval, Twist ----
 const _pnCache={};
 function polyR(pn, pr, phi){
@@ -366,16 +548,19 @@ function slice(q, prof, th){
     const u=clamp((t-q.warp)/(1-q.warp),0,1);
     Z[i] = t*q.H + u*u*(Ht-q.H);
     let r = xsec(q, th, t, prof[i]);
+    r = organic(q, th, t, r, prof[i]);
+    r = texture(q, th, t, r);
     const w = Math.pow(clamp((t-0.82)/0.18,0,1),2);
     r *= 1 - q.pinch*w*Math.pow(Math.max(0,Math.cos(th-q.pp*deg)),2);
     r *= 1 + q.wob*( Math.sin(2*th+ph[0])*Math.cos(3*t+ph[1]) + 0.6*Math.sin(3*th+5*t+ph[2]) );
-    R[i]=r;
+    if(q.axL||q.axB||q.axS) r += axisOff(q,t)*Math.cos(th-q.axD*deg);
+    R[i]=Math.max(0.3,r);
   }
   return {R,Z};
 }
 
 function buildGeometry(q){
-  N=angRes(q);
+  M=resH(q); N=angRes(q);
   const prof = baseProfile(q);
   const wall=q.wall/10, bot=q.bottom/10;
   const pos = new Float32Array((2*M*N+2)*3);
@@ -479,7 +664,30 @@ function drawProfile(){
   for(let i=M-1;i>=0;i--){ px.lineTo(cx-left.R[i]*sc, base-left.Z[i]*sc); }
   px.closePath(); px.stroke();
   px.fillStyle="#8a8478"; px.font="20px system-ui"; px.fillText(`${p.H} cm`, 24, base-p.H*sc-8);
+  profT={sc,cx,base};
+  if(p.prMode===1&&p.cp){
+    for(const [t,r] of p.cp){ const x=cx+(r+hOff(t))*sc, y=base-t*p.H*sc;
+      px.beginPath(); px.arc(x,y,9,0,2*Math.PI); px.fillStyle="#fffdf8"; px.fill(); px.lineWidth=2.5; px.strokeStyle="#a2794f"; px.stroke(); }
+    px.fillStyle="#8a8478"; px.font="18px system-ui"; px.fillText("Punkte ziehen · Doppelklick: neu · Rechtsklick: löschen", 24, Hc-14);
+  }
 }
+let profT=null, dragIdx=-1;
+const hOff=t=>(p.axL||p.axB||p.axS)?axisOff(p,t)*Math.cos((p.viewA-p.axD)*deg):0;  // Achsversatz in der Ansicht
+function canvasXY(e){ const r=pc.getBoundingClientRect(); return [(e.clientX-r.left)*pc.width/r.width,(e.clientY-r.top)*pc.height/r.height]; }
+function hitPoint(x,y){ if(!(p.prMode===1&&p.cp&&profT)) return -1; let best=-1,bd=18;
+  p.cp.forEach(([t,r],i)=>{ const d=Math.hypot(x-(profT.cx+(r+hOff(t))*profT.sc), y-(profT.base-t*p.H*profT.sc)); if(d<bd){bd=d;best=i;} }); return best; }
+function toTR(x,y){ const t=clamp((profT.base-y)/(p.H*profT.sc),0,1); return [t, clamp((x-profT.cx)/profT.sc-hOff(t),0.5,30)]; }
+pc.addEventListener("pointerdown",e=>{ const [x,y]=canvasXY(e); dragIdx=hitPoint(x,y); if(dragIdx>=0){ pc.setPointerCapture(e.pointerId); e.preventDefault(); } });
+pc.addEventListener("pointermove",e=>{ const [x,y]=canvasXY(e);
+  if(dragIdx<0){ pc.style.cursor=hitPoint(x,y)>=0?"grab":"default"; return; }
+  const [t,r]=toTR(x,y), cp=p.cp, i=dragIdx;
+  const tFixed = i===0?0 : i===cp.length-1?1 : clamp(t, cp[i-1][0]+0.01, cp[i+1][0]-0.01);
+  cp[i]=[+tFixed.toFixed(4), +r.toFixed(3)]; schedule(); });
+pc.addEventListener("pointerup",()=>{ dragIdx=-1; });
+pc.addEventListener("dblclick",e=>{ if(!(p.prMode===1&&p.cp)) return; const [x,y]=canvasXY(e); const [t,r]=toTR(x,y);
+  if(t<=0.005||t>=0.995) return; p.cp.push([+t.toFixed(4),+r.toFixed(3)]); p.cp.sort((a,b)=>a[0]-b[0]); schedule(); });
+pc.addEventListener("contextmenu",e=>{ const [x,y]=canvasXY(e); const i=hitPoint(x,y);
+  if(i>0&&i<p.cp.length-1&&p.cp.length>3){ e.preventDefault(); p.cp.splice(i,1); schedule(); } });
 
 /* ---------- Gießform ---------- */
 function interp(zs, rs, z){
@@ -530,6 +738,7 @@ function geoFromArrays(pos, idx){
 }
 
 function buildMold(q){
+  M=resH(q);
   const prof=baseProfile(q);
   const T=q.moldT, F=q.flW, Tf=q.flT, rBolt=q.boltD/20;
   let maxTop=-1e9; for(let k=0;k<360;k++) maxTop=Math.max(maxTop,rimHeight(q,k*deg));
